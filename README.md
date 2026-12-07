@@ -5,8 +5,10 @@ Pyxis and related models. It uses Decaid's host-owned BLE: Decaid scans and conn
 plugin speaks the Acaia protocol and publishes weight, battery and tare.
 
 **Status: 0.1.0, not yet verified on hardware.** This release is a port of Decaid's built-in Acaia
-driver, plus weight-unit conversion (decentespresso/decaid#1336). Automated tests cover the
-protocol, but no physical scale has been connected yet. Keep using Decaid's built-in Acaia support
+driver, plus weight-unit conversion (decentespresso/decaid#1336) and the driver hardening from
+decentespresso/decaid#1337: checksum validation, error readings, stall recovery on both protocols,
+a fixed-rate heartbeat and 32-bit weights. Automated tests cover the protocol, but no physical
+scale has been connected yet. Keep using Decaid's built-in Acaia support
 for shots until a release says otherwise.
 
 Background: decentespresso/decaid#1336 (proposal to move Acaia work into a plugin) and
@@ -47,21 +49,32 @@ name rules per matcher is open in decentespresso/decaid#1336.
 | Service | `1820` | `49535343-fe7d-4ae5-8fa9-9fafd205e455` |
 | Notifications | `2a80` | `49535343-1e4d-4bd9-ba61-23c647249616` |
 | Commands | `2a80`, write without response | `49535343-8841-43f4-a8d4-ecbe34729bb3`, write with response |
-| Silence watchdog | none | 5 seconds without a valid frame reports a disconnect |
 
 - **Frames:** `EF DD <type> <payload…> <even checksum> <odd checksum>`.
 - **Start-up:** ident (`0x0B`) and notification config (`0x0C`), up to ten times, until the first
   valid weight arrives. The connection is ready once a valid weight has been published.
-- **Heartbeat:** `00 02 00` every 3 seconds.
+- **Checksums:** every inbound frame must match the even and odd sums over its length byte and
+  payload. A mismatched frame is dropped, and parsing resumes at the next header.
+- **Heartbeat:** `00 02 00` at a fixed 2-second rate. If the previous heartbeat write is still
+  pending, that beat is skipped rather than queued.
+- **Stalls (both protocols):** after 3 seconds without a valid frame, the plugin re-sends ident and
+  the notification config. If no valid frame arrives within a further 4 seconds, it reports a
+  disconnect to Decaid, which then follows its normal reconnect policy.
 - **Status (`0x08`):** battery in byte 4 and weight unit in byte 5, each masked with `0x7F`. Units
   are 1 (kg), 2 (g) and 5 (oz). Every weight is converted to grams. An unknown unit keeps the last
   known one, and the unit resets to grams on every connection. If no status arrives during
   start-up, the plugin sends one settings request (`0x06`).
-- **Weights:** event 5, or event 11 wrapping record 5. A frame split across notifications is
+- **Weights:** event 5, or event 11 wrapping record 5. The magnitude is 32-bit little-endian. Bit 1
+  of the flags byte is the sign, and bits 2-7 are the reading type. Types 4 (overweight), 5 (ER303)
+  and 6 (underload) publish no weight. They are logged once each time they start, and still count as
+  signs of life for the stall check. A frame split across notifications is
   reassembled. When one notification carries several weights, only the latest is published, with
   that notification's sample timestamp.
 - **Tare:** `0x04` with 15 zero bytes, sent three times 100 ms apart.
-- **Display sleep:** handled by Decaid as a deliberate disconnect (`disconnectToSleep`).
+- **Display sleep:** handled by Decaid as a deliberate disconnect (`disconnectToSleep`), so machine
+  sleep never triggers an unexpected-disconnect reconnect. Staying connected through sleep in
+  `displayOff` mode, as de1app does, waits on a maintainer decision in decentespresso/decaid#1337
+  and a battery measurement on real scales.
 - **Timer:** not supported in this release. Decaid's built-in driver ignores timer commands as well.
 
 ## Development
@@ -96,10 +109,14 @@ scripts/package.sh                       # build dist/acaia-scale.reaplugin-<ver
    - Record advertisements, services and write types.
    - Run a stop-at-weight shot in grams and in ounces.
    - Compare weight timing with the built-in driver on the same scale.
-2. **Hardening from decentespresso/decaid#1337:** frame checksum validation, error weights,
-   re-ident on stalls for every protocol, heartbeat cadence per model, and model matching including
-   Cinco.
-3. **Timer control** (`0x0D`) and newer models on the relay service (Umbra, Pyxis Black 2025).
+2. **Tuning from hardware data:**
+   - Heartbeat cadence per model.
+   - Stall timings.
+   - Whether newer scales should re-identify periodically, as aioacaia and Beanconqueror do.
+   - Model matching, including Cinco.
+3. **Error readings in Decaid's UI:** plugins have no scale error state yet. Error readings are
+   only logged.
+4. **Timer control** (`0x0D`) and newer models on the relay service (Umbra, Pyxis Black 2025).
 
 ## Provenance and licence
 

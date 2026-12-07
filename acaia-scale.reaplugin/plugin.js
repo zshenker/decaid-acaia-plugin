@@ -16,16 +16,14 @@ function createPlugin(host) {
       notify: PYXIS_STATUS,
       command: PYXIS_COMMAND,
       acknowledged: true,
-      settleMs: 500,
-      watchdog: true
+      settleMs: 500
     },
     ips: {
       service: IPS_SERVICE,
       notify: IPS_CHARACTERISTIC,
       command: IPS_CHARACTERISTIC,
       acknowledged: false,
-      settleMs: 100,
-      watchdog: false
+      settleMs: 100
     }
   };
 
@@ -59,8 +57,9 @@ function createPlugin(host) {
   const MAX_INIT_ATTEMPTS = 10;
   const IDENT_SETTLE_MS = 200;
   const CONFIG_SETTLE_MS = 500;
-  const HEARTBEAT_INTERVAL_MS = 3000;
-  const WATCHDOG_MS = 5000;
+  const HEARTBEAT_INTERVAL_MS = 2000;
+  const STALL_MS = 3000;
+  const REVIVE_GRACE_MS = 4000;
   const TARE_REPEATS = 3;
   const TARE_GAP_MS = 100;
 
@@ -69,6 +68,8 @@ function createPlugin(host) {
     2: {name: "grams", grams: 1},
     5: {name: "ounces", grams: 28.349523125}
   };
+
+  const ERROR_READINGS = {4: "overweight", 5: "ER303", 6: "underload"};
 
   const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -159,10 +160,24 @@ function createPlugin(host) {
     return true;
   }
 
+  function hasValidChecksum(frame) {
+    const end = frame.length - CHECKSUM_LENGTH;
+    let even = 0;
+    let odd = 0;
+    for (let i = 3; i < end; i++) {
+      if ((i - 3) % 2 === 0) even = (even + frame[i]) & 0xff;
+      else odd = (odd + frame[i]) & 0xff;
+    }
+    return frame[end] === even && frame[end + 1] === odd;
+  }
+
   function decodeWeight(body) {
-    const magnitude = (body[2] << 16) | (body[1] << 8) | body[0];
+    const magnitude = body[3] * 0x1000000 + ((body[2] << 16) | (body[1] << 8) | body[0]);
     const weight = magnitude / Math.pow(10, body[4]);
-    return (body[5] & 0x02) !== 0 ? -weight : weight;
+    return {
+      weight: (body[5] & 0x02) !== 0 ? -weight : weight,
+      readingType: (body[5] >> 2) & 0x3f
+    };
   }
 
   function createParser(handlers) {
@@ -217,7 +232,7 @@ function createPlugin(host) {
       const payload = frame.slice(METADATA_LENGTH, frame.length - CHECKSUM_LENGTH);
       if (eventType === EVENT_WEIGHT) {
         if (!hasValidWeightBody(payload, 0)) return MALFORMED;
-        handlers.onWeight(decodeWeight(payload.slice(0, WEIGHT_BODY_LENGTH)));
+        handlers.onReading(decodeWeight(payload.slice(0, WEIGHT_BODY_LENGTH)));
         return ACCEPTED;
       }
       if (eventType !== EVENT_HEARTBEAT) return IGNORED;
@@ -228,13 +243,14 @@ function createPlugin(host) {
       if (payload.length < 3 + innerBodyLength) return MALFORMED;
       if (innerTag === EVENT_WEIGHT) {
         if (!hasValidWeightBody(payload, 3)) return MALFORMED;
-        handlers.onWeight(decodeWeight(payload.slice(3, 3 + WEIGHT_BODY_LENGTH)));
+        handlers.onReading(decodeWeight(payload.slice(3, 3 + WEIGHT_BODY_LENGTH)));
         return ACCEPTED;
       }
       return hasCompleteRecordChain(payload, 3 + innerBodyLength) ? ACCEPTED : MALFORMED;
     }
 
     function processFrame(frame) {
+      if (!hasValidChecksum(frame)) return MALFORMED;
       const messageType = frame[2];
       if (messageType === MESSAGE_STATUS) {
         handlers.onStatus(frame[4] & 0x7f, frame[STATUS_UNIT_OFFSET] & 0x7f);
@@ -308,14 +324,27 @@ function createPlugin(host) {
       gramsPerUnit: 1,
       latestWeight: null,
       heartbeatTimer: null,
-      watchdogTimer: null,
+      heartbeatInFlight: false,
+      stallTimer: null,
+      disconnectTimer: null,
+      errorReading: null,
       sleeps: [],
       parser: null
     };
     state.parser = createParser({
-      onWeight(weight) {
+      onReading(reading) {
+        const error = ERROR_READINGS[reading.readingType];
+        if (error) {
+          state.latestWeight = null;
+          if (state.errorReading !== error) {
+            state.errorReading = error;
+            host.log("Acaia scale reports an " + error + " reading; no weight published");
+          }
+          return;
+        }
+        state.errorReading = null;
         state.hasWeight = true;
-        state.latestWeight = weight * state.gramsPerUnit;
+        state.latestWeight = reading.weight * state.gramsPerUnit;
       },
       onStatus(battery, unitCode) {
         state.statusReceived = true;
@@ -323,7 +352,7 @@ function createPlugin(host) {
         applyUnit(state, unitCode);
       },
       onAccepted() {
-        if (state.ready && state.protocol.watchdog) resetWatchdog(state);
+        if (state.ready) armStallWatchdog(state);
       }
     });
     return state;
@@ -341,7 +370,8 @@ function createPlugin(host) {
     if (!state || state.stopped) return;
     state.stopped = true;
     clearTimeout(state.heartbeatTimer);
-    clearTimeout(state.watchdogTimer);
+    clearTimeout(state.stallTimer);
+    clearTimeout(state.disconnectTimer);
     const sleeps = state.sleeps;
     state.sleeps = [];
     for (const pending of sleeps) {
@@ -393,22 +423,42 @@ function createPlugin(host) {
   function scheduleHeartbeat(state) {
     state.heartbeatTimer = setTimeout(() => {
       if (state.stopped) return;
+      scheduleHeartbeat(state);
+      if (state.heartbeatInFlight) return;
+      state.heartbeatInFlight = true;
       write(state, MESSAGE_HEARTBEAT, HEARTBEAT_PAYLOAD)
         .catch(() => {})
         .then(() => {
-          if (!state.stopped) scheduleHeartbeat(state);
+          state.heartbeatInFlight = false;
         });
     }, HEARTBEAT_INTERVAL_MS);
   }
 
-  function resetWatchdog(state) {
-    clearTimeout(state.watchdogTimer);
-    state.watchdogTimer = setTimeout(() => {
-      if (state.stopped) return;
-      host.log("Acaia scale sent no valid frame for 5 seconds; reporting disconnect");
-      stopSession(state);
-      state.session.reportDisconnected().catch(() => {});
-    }, WATCHDOG_MS);
+  async function identify(state) {
+    await write(state, MESSAGE_IDENT, IDENT_PAYLOAD);
+    await sleep(state, IDENT_SETTLE_MS);
+    await write(state, MESSAGE_EVENT, CONFIG_PAYLOAD);
+  }
+
+  function armStallWatchdog(state) {
+    clearTimeout(state.stallTimer);
+    clearTimeout(state.disconnectTimer);
+    state.disconnectTimer = null;
+    state.stallTimer = setTimeout(() => onStall(state), STALL_MS);
+  }
+
+  function onStall(state) {
+    if (state.stopped) return;
+    host.log("Acaia scale sent no valid frame for 3 seconds; re-identifying");
+    state.disconnectTimer = setTimeout(() => onDead(state), REVIVE_GRACE_MS);
+    identify(state).catch(() => {});
+  }
+
+  function onDead(state) {
+    if (state.stopped) return;
+    host.log("Acaia scale stayed silent after re-identifying; reporting disconnect");
+    stopSession(state);
+    state.session.reportDisconnected().catch(() => {});
   }
 
   async function initialize(state) {
@@ -417,9 +467,7 @@ function createPlugin(host) {
       (data, sample) => onNotification(state, data, sample));
     await sleep(state, protocol.settleMs);
     for (let attempt = 0; attempt < MAX_INIT_ATTEMPTS && !state.hasWeight; attempt++) {
-      await write(state, MESSAGE_IDENT, IDENT_PAYLOAD);
-      await sleep(state, IDENT_SETTLE_MS);
-      await write(state, MESSAGE_EVENT, CONFIG_PAYLOAD);
+      await identify(state);
       await sleep(state, CONFIG_SETTLE_MS);
     }
     if (!state.hasWeight) throw new Error("Acaia scale produced no valid weight");
@@ -458,7 +506,7 @@ function createPlugin(host) {
                 await initialize(state);
                 state.ready = true;
                 scheduleHeartbeat(state);
-                if (state.protocol.watchdog) resetWatchdog(state);
+                armStallWatchdog(state);
               } catch (error) {
                 stopSession(state);
                 throw error;
