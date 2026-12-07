@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reaprime/src/controllers/scale_controller.dart';
+import 'package:reaprime/src/models/device/device.dart';
+import 'package:reaprime/src/models/device/scale.dart';
+import 'package:reaprime/src/plugins/plugin_ble_registry.dart';
+import 'package:reaprime/src/plugins/plugin_manager.dart';
+import 'package:reaprime/src/plugins/plugin_manifest.dart';
+
+import '../helpers/plugin_ble_fixture.dart';
+import 'plugin_test_helpers.dart';
+
+final _pluginDir = Platform.environment['ACAIA_PLUGIN_DIR']!;
+
+const _ipsService = '00001820-0000-1000-8000-00805f9b34fb';
+const _ipsCharacteristic = '00002a80-0000-1000-8000-00805f9b34fb';
+const _pyxisService = '49535343-fe7d-4ae5-8fa9-9fafd205e455';
+const _pyxisStatus = '49535343-1e4d-4bd9-ba61-23c647249616';
+const _pyxisCommand = '49535343-8841-43f4-a8d4-ecbe34729bb3';
+
+const _gramsBody = [0xDF, 0x06, 0x00, 0x00, 0x01, 0x00];
+const _ouncesBody = [0x7F, 0x00, 0x00, 0x00, 0x02, 0x00];
+
+List<int> _frame(int command, List<int> payload) {
+  final body = [payload.length + 1, ...payload];
+  var even = 0;
+  var odd = 0;
+  for (var i = 0; i < body.length; i++) {
+    if (i.isEven) {
+      even = (even + body[i]) & 0xFF;
+    } else {
+      odd = (odd + body[i]) & 0xFF;
+    }
+  }
+  return [0xEF, 0xDD, command, ...body, even, odd];
+}
+
+List<int> _weightFrame(List<int> body) => _frame(0x0C, [5, ...body]);
+List<int> _statusFrame(int unit) => _frame(0x08, [0x5D, unit, 0x02]);
+
+PluginManifest _manifest() => PluginManifest.fromJson(
+  jsonDecode(File('$_pluginDir/manifest.json').readAsStringSync()),
+);
+
+Future<void> _loadPlugin(PluginManager manager) => manager.loadPlugin(
+  id: _manifest().id,
+  manifest: _manifest(),
+  settings: {},
+  jsCode: File('$_pluginDir/plugin.js').readAsStringSync(),
+);
+
+class _AcaiaTransport extends PluginBleFixtureTransport {
+  _AcaiaTransport({required this.service, required this.notify})
+    : super('AA:BB:CC:DD:EE:FF', services: [service]);
+
+  final String service;
+  final String notify;
+  bool _initWeightSent = false;
+
+  @override
+  Future<void> subscribe(
+    String service,
+    String characteristic,
+    void Function(Uint8List) callback,
+  ) async {
+    operations.add('subscribe:$service:$characteristic');
+    subscribers[characteristic] = callback;
+  }
+
+  @override
+  Future<void> write(
+    String serviceUUID,
+    String characteristicUUID,
+    Uint8List data, {
+    bool withResponse = true,
+    Duration? timeout,
+  }) async {
+    await super.write(
+      serviceUUID,
+      characteristicUUID,
+      data,
+      withResponse: withResponse,
+      timeout: timeout,
+    );
+    if (!_initWeightSent && data[2] == 0x0C) {
+      _initWeightSent = true;
+      scheduleMicrotask(() => emit(_weightFrame(_gramsBody)));
+    }
+  }
+
+  void emit(List<int> bytes) =>
+      subscribers[notify]!(Uint8List.fromList(bytes));
+}
+
+Future<(Scale, ScaleController, _AcaiaTransport)> _connect(
+  PluginManager manager, {
+  required String service,
+  required String notify,
+}) async {
+  final controller = ScaleController();
+  final evidence = BleAdvertisementEvidence(
+    name: 'LUNAR-TEST',
+    serviceUuids: [service],
+    servicesComplete: true,
+  );
+  final transport = _AcaiaTransport(service: service, notify: notify);
+  final scale =
+      await manager.bleService.createCandidate(
+            driver: manager.bleService.registry.decide(evidence).drivers.single,
+            physicalId: transport.physicalId,
+            evidence: evidence,
+            admit: () => true,
+            createTransport: () => transport,
+          )
+          as Scale;
+  await controller.connectToScale(scale);
+  return (scale, controller, transport);
+}
+
+void main() {
+  test('the manifest parses and the matcher selects both services', () async {
+    final manager = PluginManager(kvStore: FakeKeyValueStoreService());
+    addTearDown(manager.dispose);
+    await _loadPlugin(manager);
+    for (final service in ['1820', _pyxisService]) {
+      final decision = manager.bleService.registry.decide(
+        BleAdvertisementEvidence(
+          name: 'ANY',
+          serviceUuids: [service],
+          servicesComplete: true,
+        ),
+      );
+      expect(decision.kind, PluginBleOwnership.plugin, reason: service);
+    }
+    final nameOnly = manager.bleService.registry.decide(
+      BleAdvertisementEvidence(
+        name: 'LUNAR-TEST',
+        serviceUuids: const [],
+        servicesComplete: true,
+      ),
+    );
+    expect(
+      nameOnly.kind,
+      isNot(PluginBleOwnership.plugin),
+      reason: 'a scale that does not advertise its service is not matched',
+    );
+  });
+
+  test('an IPS scale connects, publishes grams and converts ounces', () async {
+    final manager = PluginManager(kvStore: FakeKeyValueStoreService());
+    await _loadPlugin(manager);
+    final (scale, controller, transport) = await _connect(
+      manager,
+      service: _ipsService,
+      notify: _ipsCharacteristic,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await manager.dispose();
+    });
+
+    expect(await scale.connectionState.first, ConnectionState.connected);
+    expect(
+      transport.writes.every(
+        (write) =>
+            write.characteristicUUID == _ipsCharacteristic &&
+            !write.withResponse,
+      ),
+      isTrue,
+    );
+
+    final grams = controller.weightSnapshot.first;
+    transport.emit(_weightFrame(_gramsBody));
+    expect((await grams).weight, closeTo(175.9, 0.001));
+
+    final ounces = controller.weightSnapshot.first;
+    transport.emit([..._statusFrame(5), ..._weightFrame(_ouncesBody)]);
+    expect((await ounces).weight, closeTo(36.0039, 0.001));
+
+    transport.writes.clear();
+    await scale.tare();
+    expect(transport.writes.where((write) => write.data[2] == 0x04), hasLength(3));
+    await scale.disconnect();
+  });
+
+  test('a Pyxis scale writes commands with acknowledgement', () async {
+    final manager = PluginManager(kvStore: FakeKeyValueStoreService());
+    await _loadPlugin(manager);
+    final (scale, controller, transport) = await _connect(
+      manager,
+      service: _pyxisService,
+      notify: _pyxisStatus,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await manager.dispose();
+    });
+
+    expect(await scale.connectionState.first, ConnectionState.connected);
+    expect(
+      transport.writes.every(
+        (write) =>
+            write.characteristicUUID == _pyxisCommand && write.withResponse,
+      ),
+      isTrue,
+    );
+    await scale.disconnect();
+  });
+}

@@ -1,0 +1,17 @@
+{
+  "id": "acaia-scale.reaplugin",
+  "name": "Acaia Scale",
+  "author": "zshenker",
+  "description": "Acaia scale driver (Lunar, Pearl, Pyxis and related models) using Decaid's host-owned BLE.",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "permissions": ["log", "transport.ble"],
+  "drivers": [{
+    "id": "acaia",
+    "type": "scale",
+    "capabilities": ["battery", "tare", "disconnectToSleep"],
+    "ble": {"match": {"serviceUuids": ["1820", "49535343-fe7d-4ae5-8fa9-9fafd205e455"]}}
+  }],
+  "settings": {},
+  "api": []
+}

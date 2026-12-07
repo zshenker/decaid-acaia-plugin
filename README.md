@@ -1,0 +1,113 @@
+# Acaia scale plugin for Decaid
+
+A [Decaid](https://github.com/decentespresso/decaid) driver plugin for Acaia scales: Lunar, Pearl,
+Pyxis and related models. It uses Decaid's host-owned BLE: Decaid scans and connects, and this
+plugin speaks the Acaia protocol and publishes weight, battery and tare.
+
+**Status: 0.1.0, not yet verified on hardware.** This release is a port of Decaid's built-in Acaia
+driver, plus weight-unit conversion (decentespresso/decaid#1336). Automated tests cover the
+protocol, but no physical scale has been connected yet. Keep using Decaid's built-in Acaia support
+for shots until a release says otherwise.
+
+Background: decentespresso/decaid#1336 (proposal to move Acaia work into a plugin) and
+decentespresso/decaid#1337 (driver hardening).
+
+## How it relates to Decaid's built-in driver
+
+- When this plugin is enabled and matches a scale, Decaid hands the scale to the plugin instead of
+  the built-in driver. Unload or disable the plugin to go back.
+- The plugin scale has a different device ID from the built-in one. After installing, select the
+  scale again as your preferred scale.
+- Decaid connects saved plugin scales only after a fresh scan sees them. Its direct reconnect
+  shortcut applies to built-in drivers only.
+
+## Installing
+
+Once a release is published: in Decaid, open **Plugins**, then the cog menu, **Install plugin** and
+**GitHub Release**, and enter this repository. Approve the `transport.ble` permission.
+
+For development, load the `acaia-scale.reaplugin` folder with **Install plugin**, then **Folder
+snapshot**.
+
+## Scale matching
+
+Decaid lets a plugin declare one BLE matcher, with one name rule. Acaia models advertise several
+names (`ACAIA…`, `LUNAR…`, `PEARL…`, `PROCHBT…`, `PYXIS…`, `CINCO…`), so this release matches on
+the advertised service instead: the legacy `1820` service or the newer
+`49535343-fe7d-4ae5-8fa9-9fafd205e455` service. A scale that does not advertise either service is
+left to Decaid's built-in driver.
+
+Which services each model advertises is not yet confirmed on hardware. A request to allow several
+name rules per matcher is open in decentespresso/decaid#1336.
+
+## Protocol
+
+| | Legacy (IPS) | Newer (Pyxis family) |
+| --- | --- | --- |
+| Service | `1820` | `49535343-fe7d-4ae5-8fa9-9fafd205e455` |
+| Notifications | `2a80` | `49535343-1e4d-4bd9-ba61-23c647249616` |
+| Commands | `2a80`, write without response | `49535343-8841-43f4-a8d4-ecbe34729bb3`, write with response |
+| Silence watchdog | none | 5 seconds without a valid frame reports a disconnect |
+
+- **Frames:** `EF DD <type> <payload…> <even checksum> <odd checksum>`.
+- **Start-up:** ident (`0x0B`) and notification config (`0x0C`), up to ten times, until the first
+  valid weight arrives. The connection is ready once a valid weight has been published.
+- **Heartbeat:** `00 02 00` every 3 seconds.
+- **Status (`0x08`):** battery in byte 4 and weight unit in byte 5, each masked with `0x7F`. Units
+  are 1 (kg), 2 (g) and 5 (oz). Every weight is converted to grams. An unknown unit keeps the last
+  known one, and the unit resets to grams on every connection. If no status arrives during
+  start-up, the plugin sends one settings request (`0x06`).
+- **Weights:** event 5, or event 11 wrapping record 5. A frame split across notifications is
+  reassembled. When one notification carries several weights, only the latest is published, with
+  that notification's sample timestamp.
+- **Tare:** `0x04` with 15 zero bytes, sent three times 100 ms apart.
+- **Display sleep:** handled by Decaid as a deliberate disconnect (`disconnectToSleep`).
+- **Timer:** not supported in this release. Decaid's built-in driver ignores timer commands as well.
+
+## Development
+
+Requirements: Node.js 22 or later. There are no dependencies.
+
+```bash
+npm test                                 # protocol and lifecycle tests (node:test)
+scripts/test-in-decaid.sh ../decaid      # the same plugin inside Decaid's plugin runtime
+scripts/package.sh                       # build dist/acaia-scale.reaplugin-<version>.zip
+```
+
+- `test/` drives `plugin.js` through simulated Decaid host, session and GATT objects. The parser
+  cases are ported from the built-in driver's tests.
+- `scripts/test-in-decaid.sh` needs a Decaid checkout and the Flutter SDK. It copies
+  `decaid-runtime/acaia_plugin_runtime_test.dart` into the checkout, runs it with Decaid's
+  `PluginManager` and `ScaleController`, and removes it again.
+- The runtime is not Node. Decaid runs plugins in `flutter_js`: QuickJS on Android and Linux,
+  JavaScriptCore on Apple platforms. Keep to ES2020, and use plain arrays rather than typed arrays.
+  `btoa`, `setTimeout` and `clearTimeout` are available. `atob` is not, so the plugin decodes
+  base64 itself.
+
+## Releasing
+
+1. Set the same version in `acaia-scale.reaplugin/manifest.json` and `package.json`.
+2. Tag `vX.Y.Z` and push the tag. The release workflow checks that the tag matches the manifest,
+   runs the tests, and attaches the ZIP to a GitHub release.
+
+## Roadmap
+
+1. **Hardware validation** on a Lunar and a Pearl:
+   - Record advertisements, services and write types.
+   - Run a stop-at-weight shot in grams and in ounces.
+   - Compare weight timing with the built-in driver on the same scale.
+2. **Hardening from decentespresso/decaid#1337:** frame checksum validation, error weights,
+   re-ident on stalls for every protocol, heartbeat cadence per model, and model matching including
+   Cinco.
+3. **Timer control** (`0x0D`) and newer models on the relay service (Umbra, Pyxis Black 2025).
+
+## Provenance and licence
+
+GPL-3.0-or-later; see [LICENSE](LICENSE).
+
+The protocol handling in `plugin.js` is ported from Decaid's built-in `AcaiaScale` driver
+(Copyright (C) 2025-2026 Decent Espresso, GPL-3.0-or-later).
+- **Protocol references:** de1app (GPL), Beanconqueror (GPL-3), aioacaia (MIT), acaia-lunar-ble
+  (MIT) and AcaiaArduinoBLE (MIT).
+- **Artisan (AGPL-3):** consulted as documentation only; none of its code is copied.
+- **Acaia's official SDKs:** not used.
