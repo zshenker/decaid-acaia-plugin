@@ -335,6 +335,7 @@ function createPlugin(host) {
       onReading(reading) {
         const error = ERROR_READINGS[reading.readingType];
         if (error) {
+          state.latestWeight = null;
           if (state.errorReading !== error) {
             state.errorReading = error;
             host.log("Acaia scale reports an " + error + " reading; no weight published");

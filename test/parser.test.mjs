@@ -270,3 +270,12 @@ test('an error reading is logged again after normal readings resume', async (t) 
   assert.equal(logs.filter((line) => line.includes('overweight')).length, 2);
   assert.deepEqual(scale.weights, [175.9]);
 });
+
+test('a notification ending with an error reading publishes no weight', async (t) => {
+  const { scale } = await ready(t);
+  const overweight = eventFrame(5, [...weightBody.slice(0, 5), 4 << 2]);
+  await emit(scale, [...minimalWeightFrame(), ...overweight]);
+  assert.deepEqual(scale.weights, []);
+  await emit(scale, [...overweight, ...minimalWeightFrame()]);
+  assert.deepEqual(scale.weights, [175.9]);
+});
