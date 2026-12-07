@@ -196,3 +196,77 @@ test('the battery high bit is masked and an invalid battery is ignored', async (
   await emit(scale, settingsFrame(0xe5), minimalWeightFrame());
   assert.equal(scale.published.at(-1).battery, 72);
 });
+
+test('a frame with a bad checksum emits nothing and the next valid frame parses', async (t) => {
+  for (const index of [-2, -1]) {
+    await t.test(`checksum byte ${index}`, async (t) => {
+      const { scale } = await ready(t);
+      const corrupt = minimalWeightFrame();
+      corrupt[corrupt.length + index] ^= 0x01;
+      await emit(scale, corrupt, eventFrame(5, secondWeightBody));
+      assert.deepEqual(scale.weights, [42]);
+    });
+  }
+});
+
+test('a corrupted weight byte is rejected by the checksum', async (t) => {
+  const { scale } = await ready(t);
+  const corrupt = minimalWeightFrame();
+  corrupt[6] ^= 0x40;
+  await emit(scale, corrupt, minimalWeightFrame());
+  assert.deepEqual(scale.weights, [175.9]);
+});
+
+test('a status frame with a bad checksum changes neither battery nor unit', async (t) => {
+  const { scale } = await ready(t);
+  const corrupt = settingsFrame(72);
+  corrupt[corrupt.length - 1] ^= 0x01;
+  await emit(scale, corrupt, minimalWeightFrame());
+  assert.equal(scale.published.at(-1).battery, null);
+});
+
+for (const [type, name] of [
+  [4, 'overweight'],
+  [5, 'ER303'],
+  [6, 'underload'],
+]) {
+  test(`${name} readings (type ${type}) publish no weight and are logged`, async (t) => {
+    const { scale, logs } = await ready(t);
+    const flags = type << 2;
+    await emit(
+      scale,
+      eventFrame(5, [...weightBody.slice(0, 5), flags]),
+      eventFrame(11, [0, 0, 5, ...weightBody.slice(0, 5), flags]),
+      eventFrame(5, [...weightBody.slice(0, 5), flags]),
+    );
+    assert.deepEqual(scale.weights, []);
+    assert.equal(logs.filter((line) => line.includes(name)).length, 1);
+    await emit(scale, minimalWeightFrame());
+    assert.deepEqual(scale.weights, [175.9]);
+  });
+}
+
+test('regular reading types 0 to 3 publish weight', async (t) => {
+  const { scale } = await ready(t);
+  await emit(
+    scale,
+    ...[0, 1, 2, 3].map((type) =>
+      eventFrame(5, [...weightBody.slice(0, 5), (type << 2) | 0x02]),
+    ),
+  );
+  assert.deepEqual(scale.weights, [-175.9, -175.9, -175.9, -175.9]);
+});
+
+test('the weight magnitude is read as 32 bits, little-endian', async (t) => {
+  const { scale } = await ready(t);
+  await emit(scale, eventFrame(5, [0x00, 0x00, 0x00, 0x81, 0x01, 0x00]));
+  assert.deepEqual(scale.weights, [216426086.4]);
+});
+
+test('an error reading is logged again after normal readings resume', async (t) => {
+  const { scale, logs } = await ready(t);
+  const overweight = () => eventFrame(5, [...weightBody.slice(0, 5), 4 << 2]);
+  await emit(scale, overweight(), minimalWeightFrame(), overweight());
+  assert.equal(logs.filter((line) => line.includes('overweight')).length, 2);
+  assert.deepEqual(scale.weights, [175.9]);
+});
