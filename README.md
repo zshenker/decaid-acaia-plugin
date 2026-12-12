@@ -52,7 +52,9 @@ name rules per matcher is open in decentespresso/decaid#1336.
 
 - **Frames:** `EF DD <type> <payload…> <even checksum> <odd checksum>`.
 - **Start-up:** ident (`0x0B`) and notification config (`0x0C`), up to ten times, until the first
-  valid weight arrives. The connection is ready once a valid weight has been published.
+  valid weight arrives. The connection is ready once a weight has been published, which needs a
+  known unit (see Status). Decaid allows 5 seconds for that, so a scale that does not report its
+  unit in time fails to connect.
 - **Checksums:** every inbound frame must match the even and odd sums over its length byte and
   payload. A mismatched frame is dropped, and parsing resumes at the next header.
 - **Heartbeat:** `00 02 00` at a fixed 2-second rate. If the previous heartbeat write is still
@@ -61,9 +63,17 @@ name rules per matcher is open in decentespresso/decaid#1336.
   the notification config. If no valid frame arrives within a further 4 seconds, it reports a
   disconnect to Decaid, which then follows its normal reconnect policy.
 - **Status (`0x08`):** battery in byte 4 and weight unit in byte 5, each masked with `0x7F`. Units
-  are 1 (kg), 2 (g) and 5 (oz). Every weight is converted to grams. An unknown unit keeps the last
-  known one, and the unit resets to grams on every connection. If no status arrives during
-  start-up, the plugin sends one settings request (`0x06`).
+  are 1 (kg), 2 (g) and 5 (oz). Every published weight is in grams.
+- **Unit policy** (the same as Decaid's built-in driver, decentespresso/decaid#1336): no weight is
+  published until a status reports a recognised unit, whatever unit the scale shows. If none has
+  arrived by the end of start-up, the plugin sends a settings request (`0x06` with 16 zero bytes)
+  and repeats it after every heartbeat until one arrives; a failed write is retried on the next
+  beat. An unrecognised code never replaces a recognised unit, and every connection starts with the
+  unit unknown. If a connection ends without a unit, the log says why:
+  `Acaia weight withheld: unit unknown (no settings reply)` or `(unrecognised unit code N)`.
+- **Unit changes during a shot are not supported.** Weight frames carry no unit, so frames in the
+  new unit are converted with the old factor until a status reports the change. Set the unit
+  before starting a shot.
 - **Weights:** event 5, or event 11 wrapping record 5. The magnitude is 32-bit little-endian. Bit 1
   of the flags byte is the sign, and bits 2-7 are the reading type. Types 4 (overweight), 5 (ER303)
   and 6 (underload) publish no weight. They are logged once each time they start, and still count as
@@ -107,7 +117,8 @@ scripts/package.sh                       # build dist/acaia-scale.reaplugin-<ver
 
 1. **Hardware validation** on a Lunar and a Pearl:
    - Record advertisements, services and write types.
-   - Run a stop-at-weight shot in grams and in ounces.
+   - Confirm each model answers the settings request well inside Decaid's 5-second connect window.
+   - Run a stop-at-weight shot in grams, ounces and kilograms.
    - Compare weight timing with the built-in driver on the same scale.
 2. **Tuning from hardware data:**
    - Heartbeat cadence per model.

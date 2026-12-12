@@ -55,11 +55,17 @@ Future<void> _loadPlugin(PluginManager manager) => manager.loadPlugin(
 );
 
 class _AcaiaTransport extends PluginBleFixtureTransport {
-  _AcaiaTransport({required this.service, required this.notify})
-    : super('AA:BB:CC:DD:EE:FF', services: [service]);
+  _AcaiaTransport({
+    required this.service,
+    required this.notify,
+    this.unit = 2,
+    this.unitWeightBody = _gramsBody,
+  }) : super('AA:BB:CC:DD:EE:FF', services: [service]);
 
   final String service;
   final String notify;
+  final int unit;
+  final List<int> unitWeightBody;
   bool _initWeightSent = false;
 
   @override
@@ -89,7 +95,12 @@ class _AcaiaTransport extends PluginBleFixtureTransport {
     );
     if (!_initWeightSent && data[2] == 0x0C) {
       _initWeightSent = true;
-      scheduleMicrotask(() => emit(_weightFrame(_gramsBody)));
+      scheduleMicrotask(() => emit(_weightFrame(unitWeightBody)));
+    }
+    if (data[2] == 0x06) {
+      scheduleMicrotask(
+        () => emit([..._statusFrame(unit), ..._weightFrame(unitWeightBody)]),
+      );
     }
   }
 
@@ -101,6 +112,9 @@ Future<(Scale, ScaleController, _AcaiaTransport)> _connect(
   PluginManager manager, {
   required String service,
   required String notify,
+  int unit = 2,
+  List<int> unitWeightBody = _gramsBody,
+  void Function(ScaleController)? beforeConnect,
 }) async {
   final controller = ScaleController();
   final evidence = BleAdvertisementEvidence(
@@ -108,7 +122,12 @@ Future<(Scale, ScaleController, _AcaiaTransport)> _connect(
     serviceUuids: [service],
     servicesComplete: true,
   );
-  final transport = _AcaiaTransport(service: service, notify: notify);
+  final transport = _AcaiaTransport(
+    service: service,
+    notify: notify,
+    unit: unit,
+    unitWeightBody: unitWeightBody,
+  );
   final scale =
       await manager.bleService.createCandidate(
             driver: manager.bleService.registry.decide(evidence).drivers.single,
@@ -118,6 +137,7 @@ Future<(Scale, ScaleController, _AcaiaTransport)> _connect(
             createTransport: () => transport,
           )
           as Scale;
+  beforeConnect?.call(controller);
   await controller.connectToScale(scale);
   return (scale, controller, transport);
 }
@@ -187,6 +207,40 @@ void main() {
     expect(transport.writes.where((write) => write.data[2] == 0x04), hasLength(3));
     await scale.disconnect();
   });
+
+  test(
+    'a scale in ounces at startup publishes only converted weight',
+    () async {
+      final manager = PluginManager(kvStore: FakeKeyValueStoreService());
+      await _loadPlugin(manager);
+      final weights = <double>[];
+      StreamSubscription<WeightSnapshot>? subscription;
+      final (scale, controller, transport) = await _connect(
+        manager,
+        service: _ipsService,
+        notify: _ipsCharacteristic,
+        unit: 5,
+        unitWeightBody: _ouncesBody,
+        beforeConnect: (controller) => subscription = controller.weightSnapshot
+            .listen((snapshot) => weights.add(snapshot.weight)),
+      );
+      addTearDown(() async {
+        await subscription?.cancel();
+        controller.dispose();
+        await manager.dispose();
+      });
+
+      expect(await scale.connectionState.first, ConnectionState.connected);
+      final next = controller.weightSnapshot.first;
+      transport.emit(_weightFrame(_ouncesBody));
+      await next;
+      expect(weights, isNotEmpty);
+      for (final weight in weights) {
+        expect(weight, closeTo(36.0039, 0.001));
+      }
+      await scale.disconnect();
+    },
+  );
 
   test('a Pyxis scale writes commands with acknowledgement', () async {
     final manager = PluginManager(kvStore: FakeKeyValueStoreService());

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { mock } from 'node:test';
 
-import { realWeightFrame } from './frames.mjs';
+import { realSettingsFrame, realWeightFrame } from './frames.mjs';
 
 export const IPS_SERVICE = '00001820-0000-1000-8000-00805f9b34fb';
 export const IPS_CHARACTERISTIC = '00002a80-0000-1000-8000-00805f9b34fb';
@@ -73,7 +73,9 @@ export class FakeScale {
     initializationFrame = realWeightFrame,
     respondToConfig = true,
     subscribeError = null,
+    settingsReply = realSettingsFrame,
   } = {}) {
+    this.settingsReply = settingsReply;
     this.subscribeError = subscribeError;
     this.services = services;
     this.initializationFrame = initializationFrame;
@@ -102,6 +104,8 @@ export class FakeScale {
         scale.initFrameSent = true;
         queueMicrotask(() => scale.emit(scale.initializationFrame));
       }
+      const reply = scale.settingsReply;
+      if (reply && bytes[2] === 0x06) queueMicrotask(() => scale.emit(reply));
       await scale.writeBehavior?.(bytes);
     };
     return {
