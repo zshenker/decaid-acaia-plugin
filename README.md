@@ -86,6 +86,12 @@ name rules per matcher is open in decentespresso/decaid#1336.
   `displayOff` mode, as de1app does, waits on a maintainer decision in decentespresso/decaid#1337
   and a battery measurement on real scales.
 - **Timer:** not supported in this release. Decaid's built-in driver ignores timer commands as well.
+  Because the plugin does not declare `timerControl`, Decaid logs `Failed to reset scale timer`,
+  `Failed to start scale timer` and `Failed to stop scale timer` on every shot. The shot is
+  unaffected.
+- **Logging:** Decaid records the plugin's `host.log` lines at FINEST, below its default FINE log
+  level. To see the unit, withheld-weight and stall lines, set Decaid's log level to FINEST under
+  **Advanced**.
 
 ## Development
 
@@ -115,11 +121,13 @@ scripts/package.sh                       # build dist/acaia-scale.reaplugin-<ver
 
 ## Roadmap
 
-1. **Hardware validation** on a Lunar and a Pearl:
+1. **Hardware validation.** The Lunar passed sections 1 to 6 of `docs/hardware-testing.md` in grams
+   and ounces (it offers no kilograms), with section 6 in Disconnect mode only. The results are on
+   PR #2. Still to do:
+   - The Pearl, all sections.
+   - Section 7 (back to the built-in driver) on both scales.
    - Record advertisements, services and write types.
-   - Confirm each model answers the settings request well inside Decaid's 5-second connect window.
-   - Run a stop-at-weight shot in grams, ounces and kilograms.
-   - Compare weight timing with the built-in driver on the same scale.
+   - Three built-in shots per scale, for a fuller stop-at-weight comparison.
 2. **Tuning from hardware data:**
    - Heartbeat cadence per model.
    - Stall timings.
