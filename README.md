@@ -22,8 +22,9 @@ decentespresso/decaid#1336, the built-in unit conversion.
   the built-in driver. Unload or disable the plugin to go back.
 - The plugin scale has a different device ID from the built-in one. After installing, select the
   scale again as your preferred scale.
-- Decaid reconnects a saved plugin scale the same way as a built-in one, when a scan sees it. On a
-  Lunar, a background reconnect took 2.1 seconds with the plugin and 1.9 with the built-in driver.
+- Decaid reconnects a saved plugin scale the same way as a built-in one, when a scan sees it. In a
+  background test of decentespresso/decaid#1358 on a Lunar, a reconnect took 2.1 seconds with the
+  plugin and 1.9 with the built-in driver.
 
 ## Installing
 
