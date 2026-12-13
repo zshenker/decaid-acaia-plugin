@@ -4,12 +4,13 @@ A [Decaid](https://github.com/decentespresso/decaid) driver plugin for Acaia sca
 Pyxis and related models. It uses Decaid's host-owned BLE: Decaid scans and connects, and this
 plugin speaks the Acaia protocol and publishes weight, battery and tare.
 
-**Status: 0.1.0, not yet verified on hardware.** This release is a port of Decaid's built-in Acaia
-driver, plus weight-unit conversion (decentespresso/decaid#1336) and the driver hardening from
-decentespresso/decaid#1337: checksum validation, error readings, stall recovery on both protocols,
-a fixed-rate heartbeat and 32-bit weights. Automated tests cover the protocol, but no physical
-scale has been connected yet. Keep using Decaid's built-in Acaia support
-for shots until a release says otherwise.
+**Status: 0.2.0, verified on a Lunar.** This release is a port of Decaid's built-in Acaia driver,
+plus weight-unit conversion and the unit policy (decentespresso/decaid#1336) and the driver
+hardening from decentespresso/decaid#1337: checksum validation, error readings, stall recovery on
+both protocols, a fixed-rate heartbeat and 32-bit weights. A Lunar passed sections 1 to 6 of
+`docs/hardware-testing.md` in grams and ounces, including stop-at-weight shots within 0.33 g of the
+built-in driver. The Pearl, Pyxis and other models have not been tested with the plugin; on those,
+keep using Decaid's built-in Acaia support.
 
 Background: decentespresso/decaid#1336 (proposal to move Acaia work into a plugin) and
 decentespresso/decaid#1337 (driver hardening).
