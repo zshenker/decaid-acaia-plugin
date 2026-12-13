@@ -321,6 +321,7 @@ function createPlugin(host) {
       statusReceived: false,
       battery: null,
       unitCode: null,
+      unrecognisedUnitCode: null,
       gramsPerUnit: 1,
       latestWeight: null,
       heartbeatTimer: null,
@@ -344,6 +345,7 @@ function createPlugin(host) {
         }
         state.errorReading = null;
         state.hasWeight = true;
+        if (state.unitCode === null) return;
         state.latestWeight = reading.weight * state.gramsPerUnit;
       },
       onStatus(battery, unitCode) {
@@ -360,7 +362,11 @@ function createPlugin(host) {
 
   function applyUnit(state, code) {
     const unit = UNITS[code];
-    if (!unit || code === state.unitCode) return;
+    if (!unit) {
+      state.unrecognisedUnitCode = code;
+      return;
+    }
+    if (code === state.unitCode) return;
     state.unitCode = code;
     state.gramsPerUnit = unit.grams;
     host.log("Acaia scale reports weight in " + unit.name);
@@ -369,6 +375,12 @@ function createPlugin(host) {
   function stopSession(state) {
     if (!state || state.stopped) return;
     state.stopped = true;
+    if (state.hasWeight && state.unitCode === null) {
+      const cause = state.statusReceived
+        ? "unrecognised unit code " + state.unrecognisedUnitCode
+        : "no settings reply";
+      host.log("Acaia weight withheld: unit unknown (" + cause + ")");
+    }
     clearTimeout(state.heartbeatTimer);
     clearTimeout(state.stallTimer);
     clearTimeout(state.disconnectTimer);
@@ -429,6 +441,11 @@ function createPlugin(host) {
       write(state, MESSAGE_HEARTBEAT, HEARTBEAT_PAYLOAD)
         .catch(() => {})
         .then(() => {
+          if (state.unitCode === null && !state.stopped) {
+            return requestSettings(state);
+          }
+        })
+        .then(() => {
           state.heartbeatInFlight = false;
         });
     }, HEARTBEAT_INTERVAL_MS);
@@ -471,11 +488,13 @@ function createPlugin(host) {
       await sleep(state, CONFIG_SETTLE_MS);
     }
     if (!state.hasWeight) throw new Error("Acaia scale produced no valid weight");
-    if (!state.statusReceived) {
-      await write(state, MESSAGE_SETTINGS_REQUEST, SETTINGS_REQUEST_PAYLOAD)
-        .catch(() => {});
-    }
+    if (state.unitCode === null) await requestSettings(state);
     ensureActive(state);
+  }
+
+  function requestSettings(state) {
+    return write(state, MESSAGE_SETTINGS_REQUEST, SETTINGS_REQUEST_PAYLOAD)
+      .catch(() => {});
   }
 
   function selectProtocol(services) {

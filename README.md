@@ -52,7 +52,9 @@ name rules per matcher is open in decentespresso/decaid#1336.
 
 - **Frames:** `EF DD <type> <payload…> <even checksum> <odd checksum>`.
 - **Start-up:** ident (`0x0B`) and notification config (`0x0C`), up to ten times, until the first
-  valid weight arrives. The connection is ready once a valid weight has been published.
+  valid weight arrives. The connection is ready once a weight has been published, which needs a
+  known unit (see Status). Decaid allows 5 seconds for that, so a scale that does not report its
+  unit in time fails to connect.
 - **Checksums:** every inbound frame must match the even and odd sums over its length byte and
   payload. A mismatched frame is dropped, and parsing resumes at the next header.
 - **Heartbeat:** `00 02 00` at a fixed 2-second rate. If the previous heartbeat write is still
@@ -61,9 +63,17 @@ name rules per matcher is open in decentespresso/decaid#1336.
   the notification config. If no valid frame arrives within a further 4 seconds, it reports a
   disconnect to Decaid, which then follows its normal reconnect policy.
 - **Status (`0x08`):** battery in byte 4 and weight unit in byte 5, each masked with `0x7F`. Units
-  are 1 (kg), 2 (g) and 5 (oz). Every weight is converted to grams. An unknown unit keeps the last
-  known one, and the unit resets to grams on every connection. If no status arrives during
-  start-up, the plugin sends one settings request (`0x06`).
+  are 1 (kg), 2 (g) and 5 (oz). Every published weight is in grams.
+- **Unit policy** (the same as Decaid's built-in driver, decentespresso/decaid#1336): no weight is
+  published until a status reports a recognised unit, whatever unit the scale shows. If none has
+  arrived by the end of start-up, the plugin sends a settings request (`0x06` with 16 zero bytes)
+  and repeats it after every heartbeat until one arrives; a failed write is retried on the next
+  beat. An unrecognised code never replaces a recognised unit, and every connection starts with the
+  unit unknown. If a connection ends without a unit, the log says why:
+  `Acaia weight withheld: unit unknown (no settings reply)` or `(unrecognised unit code N)`.
+- **Unit changes during a shot are not supported.** Weight frames carry no unit, so frames in the
+  new unit are converted with the old factor until a status reports the change. Set the unit
+  before starting a shot.
 - **Weights:** event 5, or event 11 wrapping record 5. The magnitude is 32-bit little-endian. Bit 1
   of the flags byte is the sign, and bits 2-7 are the reading type. Types 4 (overweight), 5 (ER303)
   and 6 (underload) publish no weight. They are logged once each time they start, and still count as
@@ -76,6 +86,12 @@ name rules per matcher is open in decentespresso/decaid#1336.
   `displayOff` mode, as de1app does, waits on a maintainer decision in decentespresso/decaid#1337
   and a battery measurement on real scales.
 - **Timer:** not supported in this release. Decaid's built-in driver ignores timer commands as well.
+  Because the plugin does not declare `timerControl`, Decaid logs `Failed to reset scale timer`,
+  `Failed to start scale timer` and `Failed to stop scale timer` on every shot. The shot is
+  unaffected.
+- **Logging:** Decaid records the plugin's `host.log` lines at FINEST, below its default FINE log
+  level. To see the unit, withheld-weight and stall lines, set Decaid's log level to FINEST under
+  **Advanced**.
 
 ## Development
 
@@ -105,10 +121,13 @@ scripts/package.sh                       # build dist/acaia-scale.reaplugin-<ver
 
 ## Roadmap
 
-1. **Hardware validation** on a Lunar and a Pearl:
+1. **Hardware validation.** The Lunar passed sections 1 to 6 of `docs/hardware-testing.md` in grams
+   and ounces (it offers no kilograms), with section 6 in Disconnect mode only. The results are on
+   PR #2. Still to do:
+   - The Pearl, all sections.
+   - Section 7 (back to the built-in driver) on both scales.
    - Record advertisements, services and write types.
-   - Run a stop-at-weight shot in grams and in ounces.
-   - Compare weight timing with the built-in driver on the same scale.
+   - Three built-in shots per scale, for a fuller stop-at-weight comparison.
 2. **Tuning from hardware data:**
    - Heartbeat cadence per model.
    - Stall timings.

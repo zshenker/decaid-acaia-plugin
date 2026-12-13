@@ -170,9 +170,10 @@ test('the real declared-length settings frame updates the battery', async (t) =>
   assert.equal(scale.published.at(-1).battery, 93);
 });
 
-test('battery is unknown before any status message', async (t) => {
-  const { scale } = await ready(t);
+test('an out-of-range battery in the first status is published as unknown', async (t) => {
+  const { scale } = await ready(t, { settingsReply: frame(0x08, [0xe5, 2, 2]) });
   await emit(scale, minimalWeightFrame());
+  assert.deepEqual(scale.weights, [175.9]);
   assert.equal(scale.published.at(-1).battery, null);
 });
 
@@ -219,10 +220,11 @@ test('a corrupted weight byte is rejected by the checksum', async (t) => {
 
 test('a status frame with a bad checksum changes neither battery nor unit', async (t) => {
   const { scale } = await ready(t);
-  const corrupt = settingsFrame(72);
+  const corrupt = frame(0x08, [72, 5, 2]);
   corrupt[corrupt.length - 1] ^= 0x01;
   await emit(scale, corrupt, minimalWeightFrame());
-  assert.equal(scale.published.at(-1).battery, null);
+  assert.deepEqual(scale.weights, [175.9]);
+  assert.equal(scale.published.at(-1).battery, 93);
 });
 
 for (const [type, name] of [
