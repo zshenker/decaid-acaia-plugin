@@ -12,8 +12,9 @@ both protocols, a fixed-rate heartbeat and 32-bit weights. A Lunar passed sectio
 built-in driver. The Pearl, Pyxis and other models have not been tested with the plugin; on those,
 keep using Decaid's built-in Acaia support.
 
-Background: decentespresso/decaid#1336 (proposal to move Acaia work into a plugin) and
-decentespresso/decaid#1337 (driver hardening).
+Background: decentespresso/decaid#1337 records the maintainer decision to move Acaia driver work
+into this plugin, and the requirements for any later bundling. The proposal was discussed on
+decentespresso/decaid#1336, the built-in unit conversion.
 
 ## How it relates to Decaid's built-in driver
 
@@ -26,8 +27,9 @@ decentespresso/decaid#1337 (driver hardening).
 
 ## Installing
 
-Once a release is published: in Decaid, open **Plugins**, then the cog menu, **Install plugin** and
-**GitHub Release**, and enter this repository. Approve the `transport.ble` permission.
+In Decaid, open **Plugins**, then the cog menu, **Install plugin** and **GitHub Release**, and
+enter `zshenker/decaid-acaia-plugin`. Approve the `transport.ble` permission. Decaid's update check
+then picks up new releases.
 
 For development, load the `acaia-scale.reaplugin` folder with **Install plugin**, then **Folder
 snapshot**.
@@ -41,7 +43,8 @@ the advertised service instead: the legacy `1820` service or the newer
 left to Decaid's built-in driver.
 
 Which services each model advertises is not yet confirmed on hardware. A request to allow several
-name rules per matcher is open in decentespresso/decaid#1336.
+name rules per matcher is open in decentespresso/decaid#1355, with an implementation in
+decentespresso/decaid#1357.
 
 ## Protocol
 
@@ -84,8 +87,9 @@ name rules per matcher is open in decentespresso/decaid#1336.
 - **Tare:** `0x04` with 15 zero bytes, sent three times 100 ms apart.
 - **Display sleep:** handled by Decaid as a deliberate disconnect (`disconnectToSleep`), so machine
   sleep never triggers an unexpected-disconnect reconnect. Staying connected through sleep in
-  `displayOff` mode, as de1app does, waits on a maintainer decision in decentespresso/decaid#1337
-  and a battery measurement on real scales.
+  `displayOff` mode, as de1app does, is allowed by decentespresso/decaid#1337 once verified on
+  hardware. It is not implemented yet: it needs that hardware test and a battery measurement on
+  real scales.
 - **Timer:** not supported in this release. Decaid's built-in driver ignores timer commands as well.
   Because the plugin does not declare `timerControl`, Decaid logs `Failed to reset scale timer`,
   `Failed to start scale timer` and `Failed to stop scale timer` on every shot. The shot is
