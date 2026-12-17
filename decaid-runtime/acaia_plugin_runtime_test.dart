@@ -144,33 +144,60 @@ Future<(Scale, ScaleController, _AcaiaTransport)> _connect(
 }
 
 void main() {
-  test('the manifest parses and the matcher selects both services', () async {
-    final manager = PluginManager(kvStore: FakeKeyValueStoreService());
-    addTearDown(manager.dispose);
-    await _loadPlugin(manager);
-    for (final service in ['1820', _pyxisService]) {
-      final decision = manager.bleService.registry.decide(
-        BleAdvertisementEvidence(
-          name: 'ANY',
-          serviceUuids: [service],
-          servicesComplete: true,
-        ),
+  test(
+    'the matcher claims Acaia names that advertise an Acaia service',
+    () async {
+      final manager = PluginManager(kvStore: FakeKeyValueStoreService());
+      addTearDown(manager.dispose);
+      await _loadPlugin(manager);
+      PluginBleOwnership decide(String name, List<String> services) => manager
+          .bleService
+          .registry
+          .decide(
+            BleAdvertisementEvidence(
+              name: name,
+              serviceUuids: services,
+              servicesComplete: true,
+            ),
+          )
+          .kind;
+
+      for (final service in ['1820', _pyxisService]) {
+        for (final name in [
+          'ACAIAL-TEST',
+          'LUNAR-TEST',
+          'PEARLS-TEST',
+          'PROCHBT-TEST',
+          'PYXIS-TEST',
+          'CINCO-TEST',
+          'acaia lunar',
+        ]) {
+          expect(
+            decide(name, [service]),
+            PluginBleOwnership.plugin,
+            reason: '$name $service',
+          );
+        }
+        for (final name in ['ANY', 'MY LUNAR']) {
+          expect(
+            decide(name, [service]),
+            isNot(PluginBleOwnership.plugin),
+            reason: 'a non-Acaia name with $service is not matched',
+          );
+        }
+      }
+      expect(
+        decide('LUNAR-TEST', const []),
+        isNot(PluginBleOwnership.plugin),
+        reason: 'a scale that does not advertise its service is not matched',
       );
-      expect(decision.kind, PluginBleOwnership.plugin, reason: service);
-    }
-    final nameOnly = manager.bleService.registry.decide(
-      BleAdvertisementEvidence(
-        name: 'LUNAR-TEST',
-        serviceUuids: const [],
-        servicesComplete: true,
-      ),
-    );
-    expect(
-      nameOnly.kind,
-      isNot(PluginBleOwnership.plugin),
-      reason: 'a scale that does not advertise its service is not matched',
-    );
-  });
+      expect(
+        decide('ACAIAS-P', ['fe40']),
+        isNot(PluginBleOwnership.plugin),
+        reason: 'the relay-service Pyxis is not matched',
+      );
+    },
+  );
 
   test('an IPS scale connects, publishes grams and converts ounces', () async {
     final manager = PluginManager(kvStore: FakeKeyValueStoreService());

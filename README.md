@@ -32,6 +32,8 @@ decentespresso/decaid#1336, the built-in unit conversion.
 
 ## Installing
 
+This plugin needs Decaid 0.9.6 or later.
+
 In Decaid, open **Plugins**, then the cog menu, **Install plugin** and **GitHub Release**, and
 enter `zshenker/decaid-acaia-plugin`. Approve the `transport.ble` permission. Decaid's update check
 then picks up new releases.
@@ -41,15 +43,22 @@ snapshot**.
 
 ## Scale matching
 
-Decaid lets a plugin declare one BLE matcher, with one name rule. Acaia models advertise several
-names (`ACAIA…`, `LUNAR…`, `PEARL…`, `PROCHBT…`, `PYXIS…`, `CINCO…`), so this release matches on
-the advertised service instead: the legacy `1820` service or the newer
-`49535343-fe7d-4ae5-8fa9-9fafd205e455` service. A scale that does not advertise either service is
-left to Decaid's built-in driver.
+The plugin claims a scale only when both of these hold:
 
-Which services each model advertises is not yet confirmed on hardware. A request to allow several
-name rules per matcher is open in decentespresso/decaid#1355, with an implementation in
-decentespresso/decaid#1357.
+- **Name:** the advertised name starts with `ACAIA`, `LUNAR`, `PEARL`, `PROCH`, `PYXIS` or `CINCO`,
+  in any case.
+- **Service:** it advertises the legacy `1820` service or the newer
+  `49535343-fe7d-4ae5-8fa9-9fafd205e455` service.
+
+Requiring the name means a non-Acaia device that advertises `1820`, a generic Bluetooth SIG
+service, is not claimed. Requiring the service leaves the relay-service Pyxis Black 2025
+(`ACAIAS-P`), which the plugin cannot drive, to Decaid. Any scale the plugin does not claim falls
+back to Decaid's built-in driver, which matches on the name alone.
+
+This matcher uses a list of name rules (decentespresso/decaid#1355), which needs Decaid 0.9.6 or
+later. Earlier versions reject the manifest, so the plugin does not load there.
+
+Which services each model advertises is confirmed only on a Lunar so far (#5).
 
 ## Protocol
 

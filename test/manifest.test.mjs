@@ -23,8 +23,16 @@ test('the manifest declares one BLE scale driver', () => {
   ]);
 });
 
-test('the matcher selects both Acaia services', () => {
+test('the matcher requires an Acaia name prefix and an Acaia service', () => {
   assert.deepEqual(manifest.drivers[0].ble.match, {
+    name: [
+      { prefix: 'ACAIA' },
+      { prefix: 'LUNAR' },
+      { prefix: 'PEARL' },
+      { prefix: 'PROCH' },
+      { prefix: 'PYXIS' },
+      { prefix: 'CINCO' },
+    ],
     serviceUuids: ['1820', '49535343-fe7d-4ae5-8fa9-9fafd205e455'],
   });
 });
