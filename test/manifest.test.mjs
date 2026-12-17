@@ -32,6 +32,7 @@ test('the matcher requires an Acaia name prefix and an Acaia service', () => {
       { prefix: 'PROCH' },
       { prefix: 'PYXIS' },
       { prefix: 'CINCO' },
+      { prefix: 'INFOS' },
     ],
     serviceUuids: ['1820', '49535343-fe7d-4ae5-8fa9-9fafd205e455'],
   });

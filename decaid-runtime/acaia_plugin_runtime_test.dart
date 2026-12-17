@@ -170,6 +170,7 @@ void main() {
           'PROCHBT-TEST',
           'PYXIS-TEST',
           'CINCO-TEST',
+          'INFOS-TEST',
           'acaia lunar',
         ]) {
           expect(

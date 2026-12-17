@@ -45,8 +45,8 @@ snapshot**.
 
 The plugin claims a scale only when both of these hold:
 
-- **Name:** the advertised name starts with `ACAIA`, `LUNAR`, `PEARL`, `PROCH`, `PYXIS` or `CINCO`,
-  in any case.
+- **Name:** the advertised name starts with `ACAIA`, `LUNAR`, `PEARL`, `PROCH`, `PYXIS`, `CINCO` or
+  `INFOS`, in any case. The Acaia SDK lists `INFOS` as a Pearl or Lunar name.
 - **Service:** it advertises the legacy `1820` service or the newer
   `49535343-fe7d-4ae5-8fa9-9fafd205e455` service.
 
