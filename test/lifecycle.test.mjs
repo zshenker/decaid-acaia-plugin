@@ -110,13 +110,13 @@ test('the first valid weight establishes readiness and is published', async (t) 
   driver.disconnect({});
 });
 
-test('a first weight before the unit is known completes initialization unpublished', async (t) => {
+test('a first weight before any status completes initialization and is published', async (t) => {
   useFakeTime(t);
   const { scale, connecting, driver } = await connected();
   await advance(2000);
   await connecting;
 
-  assert.deepEqual(scale.weights, []);
+  assert.deepEqual(scale.weights, [175.9]);
   driver.disconnect({});
 });
 
@@ -202,7 +202,7 @@ test('a failed subscription rejects and leaves no unhandled rejection', async (t
   assert.equal(unhandled.length, 0);
 });
 
-test('settings are requested after initialization when the unit is unknown', async (t) => {
+test('settings are requested once when no status arrived during initialization', async (t) => {
   useFakeTime(t);
   const { scale, connecting, driver } = await connected();
   await advance(2000);
@@ -234,6 +234,6 @@ test('a failed settings request does not fail the connection', async (t) => {
   await advance(2000);
   await connecting;
   assert.equal(scale.commands(0x06).length, 1);
-  assert.deepEqual(scale.weights, []);
+  assert.deepEqual(scale.weights, [175.9]);
   driver.disconnect({});
 });
