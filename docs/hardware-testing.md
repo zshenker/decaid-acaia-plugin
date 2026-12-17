@@ -25,7 +25,7 @@ Before starting:
 
 - Set Decaid's log level to **FINEST** under **Advanced**. Decaid records the plugin's `host.log`
   lines at FINEST, so at the default FINE level none of the plugin lines this plan asks for
-  (`reports weight in`, `weight withheld`, the stall lines) appear.
+  (`reports weight in`, the stall lines) appear.
 - Note each scale's **Sleep** setting in its power-on menu. A Lunar set to 5 minutes switches
   itself off during section 4's 10-minute idle test.
 
@@ -68,18 +68,17 @@ UUIDs and the name. That is a finding for #1355, not a failure to work around.
 3. Remove the cup. Pass: Decaid shows the negative weight, matching the display.
 4. Pass: Decaid shows a battery level that roughly matches the scale.
 
-## 3. Units (#1336)
+## 3. Units (#1336, #9)
 
-The plugin publishes no weight until the scale reports its unit, and Decaid allows 5 seconds from
-the start of a connection for the first weight.
+The plugin takes the unit from each weight's decimal places, and Decaid allows 5 seconds from the
+start of a connection for the first weight.
 
-1. **Start-up, per unit (g, oz, kg if offered):** with the scale off, set the unit, turn it on and
-   let Decaid connect. Pass: it connects first time, the log has
-   `Acaia scale reports weight in <unit>`, and there is no `Acaia weight withheld` line. Note the
-   time from the plugin's connection lines to the first weight.
+1. **Start-up, per unit (g, oz):** with the scale off, set the unit, turn it on and let Decaid
+   connect. Pass: it connects first time and the log has `Acaia scale reports weight in <unit>`.
+   Note the time from the plugin's connection lines to the first weight.
 2. **Accuracy:** with the cup on, Decaid's grams equal the display converted to grams, within the
    display's resolution.
-3. **Negative weight:** tare with the cup on, remove it. Pass: the sign is right in oz and kg.
+3. **Negative weight:** tare with the cup on, remove it. Pass: the sign is right in oz.
 4. **Unit change while idle (record only):** connected in grams, switch to ounces. Record whether
    a new `reports weight in` line appears and how long after the press. Changing units during a
    shot is unsupported, so this is information for the README, not pass or fail. On the Lunar and

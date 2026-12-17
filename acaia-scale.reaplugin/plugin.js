@@ -63,11 +63,12 @@ function createPlugin(host) {
   const TARE_REPEATS = 3;
   const TARE_GAP_MS = 100;
 
-  const UNITS = {
-    1: {name: "kilograms", grams: 1000},
-    2: {name: "grams", grams: 1},
-    5: {name: "ounces", grams: 28.349523125}
-  };
+  const GRAMS_PER_OUNCE = 28.349523125;
+  const OUNCES_MIN_DECIMAL_PLACES = 3;
+  const STATUS_OUNCE_UNITS = [1, 5];
+  const STATUS_GRAMS_DECIMAL_PLACES = 2;
+  const STATUS_OUNCES_DECIMAL_PLACES = 4;
+  const STATUS_DECIMAL_MODEL_PREFIXES = ["PYXIS", "CINCO"];
 
   const ERROR_READINGS = {4: "overweight", 5: "ER303", 6: "underload"};
 
@@ -172,10 +173,10 @@ function createPlugin(host) {
   }
 
   function decodeWeight(body) {
-    const magnitude = body[3] * 0x1000000 + ((body[2] << 16) | (body[1] << 8) | body[0]);
-    const weight = magnitude / Math.pow(10, body[4]);
     return {
-      weight: (body[5] & 0x02) !== 0 ? -weight : weight,
+      value: body[3] * 0x1000000 + ((body[2] << 16) | (body[1] << 8) | body[0]),
+      decimalPlaces: body[4],
+      negative: (body[5] & 0x02) !== 0,
       readingType: (body[5] >> 2) & 0x3f
     };
   }
@@ -311,18 +312,23 @@ function createPlugin(host) {
     return {feed};
   }
 
-  function createSession(session) {
+  function readsDecimalPlacesFromStatus(name) {
+    const upper = String(name || "").toUpperCase();
+    return STATUS_DECIMAL_MODEL_PREFIXES.some((prefix) => upper.indexOf(prefix) === 0);
+  }
+
+  function createSession(session, decimalPlacesFromStatus) {
     const state = {
       session,
+      decimalPlacesFromStatus,
       protocol: null,
       stopped: false,
       ready: false,
       hasWeight: false,
       statusReceived: false,
       battery: null,
-      unitCode: null,
-      unrecognisedUnitCode: null,
-      gramsPerUnit: 1,
+      statusInOunces: false,
+      unit: null,
       latestWeight: null,
       heartbeatTimer: null,
       heartbeatInFlight: false,
@@ -345,13 +351,12 @@ function createPlugin(host) {
         }
         state.errorReading = null;
         state.hasWeight = true;
-        if (state.unitCode === null) return;
-        state.latestWeight = reading.weight * state.gramsPerUnit;
+        state.latestWeight = toGrams(state, reading);
       },
       onStatus(battery, unitCode) {
         state.statusReceived = true;
         if (battery <= 100) state.battery = battery;
-        applyUnit(state, unitCode);
+        state.statusInOunces = STATUS_OUNCE_UNITS.indexOf(unitCode) >= 0;
       },
       onAccepted() {
         if (state.ready) armStallWatchdog(state);
@@ -360,27 +365,29 @@ function createPlugin(host) {
     return state;
   }
 
-  function applyUnit(state, code) {
-    const unit = UNITS[code];
-    if (!unit) {
-      state.unrecognisedUnitCode = code;
-      return;
-    }
-    if (code === state.unitCode) return;
-    state.unitCode = code;
-    state.gramsPerUnit = unit.grams;
-    host.log("Acaia scale reports weight in " + unit.name);
+  function decimalPlacesOf(state, reading) {
+    if (!state.decimalPlacesFromStatus) return reading.decimalPlaces;
+    return state.statusInOunces ? STATUS_OUNCES_DECIMAL_PLACES : STATUS_GRAMS_DECIMAL_PLACES;
+  }
+
+  function toGrams(state, reading) {
+    const decimalPlaces = decimalPlacesOf(state, reading);
+    const inOunces = decimalPlaces >= OUNCES_MIN_DECIMAL_PLACES;
+    noteUnit(state, inOunces ? "ounces" : "grams");
+    const magnitude = reading.value / Math.pow(10, decimalPlaces);
+    const weight = reading.negative ? -magnitude : magnitude;
+    return inOunces ? weight * GRAMS_PER_OUNCE : weight;
+  }
+
+  function noteUnit(state, unit) {
+    if (unit === state.unit) return;
+    state.unit = unit;
+    host.log("Acaia scale reports weight in " + unit);
   }
 
   function stopSession(state) {
     if (!state || state.stopped) return;
     state.stopped = true;
-    if (state.hasWeight && state.unitCode === null) {
-      const cause = state.statusReceived
-        ? "unrecognised unit code " + state.unrecognisedUnitCode
-        : "no settings reply";
-      host.log("Acaia weight withheld: unit unknown (" + cause + ")");
-    }
     clearTimeout(state.heartbeatTimer);
     clearTimeout(state.stallTimer);
     clearTimeout(state.disconnectTimer);
@@ -441,11 +448,6 @@ function createPlugin(host) {
       write(state, MESSAGE_HEARTBEAT, HEARTBEAT_PAYLOAD)
         .catch(() => {})
         .then(() => {
-          if (state.unitCode === null && !state.stopped) {
-            return requestSettings(state);
-          }
-        })
-        .then(() => {
           state.heartbeatInFlight = false;
         });
     }, HEARTBEAT_INTERVAL_MS);
@@ -488,7 +490,7 @@ function createPlugin(host) {
       await sleep(state, CONFIG_SETTLE_MS);
     }
     if (!state.hasWeight) throw new Error("Acaia scale produced no valid weight");
-    if (state.unitCode === null) await requestSettings(state);
+    if (!state.statusReceived) await requestSettings(state);
     ensureActive(state);
   }
 
@@ -507,12 +509,13 @@ function createPlugin(host) {
     id: "acaia-scale.reaplugin",
     onLoad() {
       return host.devices.bindDriver("acaia", {
-        create() {
+        create(device) {
+          const decimalPlacesFromStatus = readsDecimalPlacesFromStatus(device && device.name);
           let active = null;
           return {
             async connect(session) {
               stopSession(active);
-              const state = createSession(session);
+              const state = createSession(session, decimalPlacesFromStatus);
               active = state;
               try {
                 const services = await session.gatt.discoverServices();

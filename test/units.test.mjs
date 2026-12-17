@@ -3,7 +3,6 @@ import { test } from 'node:test';
 
 import {
   eventFrame,
-  frame,
   minimalWeightFrame,
   realSettingsFrame,
   realWeightFrame,
@@ -12,7 +11,6 @@ import {
 import {
   advance,
   connected,
-  FakeScale,
   flush,
   IPS_SERVICE,
   PYXIS_SERVICE,
@@ -22,8 +20,23 @@ import {
 
 const PROTOCOLS = [
   ['IPS', IPS_SERVICE],
-  ['Pyxis', PYXIS_SERVICE],
+  ['Pyxis service', PYXIS_SERVICE],
 ];
+
+const GRAMS_PER_OUNCE = 28.349523125;
+
+const weightBody = (value, decimalPlaces, flags = 0x00) => [
+  value & 0xff,
+  (value >> 8) & 0xff,
+  (value >> 16) & 0xff,
+  (value >>> 24) & 0xff,
+  decimalPlaces,
+  flags,
+];
+
+const gramsBody = weightBody(1759, 1);
+const ouncesBody = weightBody(1270, 3);
+const sdkExampleBody = [0xd2, 0x04, 0x00, 0x00, 0x01, 0x00];
 
 async function keepAlive(scale, ms) {
   for (let elapsed = 0; elapsed < ms; elapsed += 1000) {
@@ -31,9 +44,6 @@ async function keepAlive(scale, ms) {
     await advance(Math.min(1000, ms - elapsed));
   }
 }
-
-const ouncesWeightBody = [0x7f, 0x00, 0x00, 0x00, 0x02, 0x00];
-const kilogramsWeightBody = [0x24, 0x00, 0x00, 0x00, 0x03, 0x00];
 
 async function weightsAfter(scale, ...notifications) {
   scale.published.length = 0;
@@ -54,207 +64,175 @@ function near(actual, expected) {
   );
 }
 
-test('ounce weights are converted to grams', async (t) => {
-  const { scale } = await ready(t);
-  near(
-    await weightsAfter(scale, statusFrame(5), eventFrame(5, ouncesWeightBody)),
-    [36.00389437],
-  );
-});
-
-test('kilogram weights are converted to grams', async (t) => {
-  const { scale } = await ready(t);
-  near(
-    await weightsAfter(
-      scale,
-      statusFrame(1),
-      eventFrame(5, kilogramsWeightBody),
-    ),
-    [36],
-  );
-});
-
-test('gram weights are unchanged by a real grams status', async (t) => {
+test('a weight with one decimal place is in grams', async (t) => {
   const { scale } = await ready(t);
   assert.equal(realSettingsFrame[5], 0x02);
   near(await weightsAfter(scale, realSettingsFrame, realWeightFrame), [175.9]);
 });
 
-test('the unit high bit is masked', async (t) => {
+for (const decimalPlaces of [3, 4]) {
+  test(`a weight with ${decimalPlaces} decimal places is in ounces`, async (t) => {
+    const { scale } = await ready(t);
+    near(
+      await weightsAfter(
+        scale,
+        eventFrame(5, weightBody(1270 * 10 ** (decimalPlaces - 3), decimalPlaces)),
+      ),
+      [1.27 * GRAMS_PER_OUNCE],
+    );
+  });
+}
+
+for (const code of [0, 1, 2, 5, 9, 0x85]) {
+  test(`status unit code ${code} does not change a weight's unit`, async (t) => {
+    const { scale } = await ready(t);
+    near(
+      await weightsAfter(
+        scale,
+        statusFrame(code),
+        eventFrame(5, gramsBody),
+        eventFrame(5, ouncesBody),
+      ),
+      [175.9, 1.27 * GRAMS_PER_OUNCE],
+    );
+  });
+}
+
+test('switching grams, ounces and back never gives a 1000x weight (#9)', async (t) => {
   const { scale } = await ready(t);
   near(
     await weightsAfter(
       scale,
-      statusFrame(0x85),
-      eventFrame(5, ouncesWeightBody),
+      statusFrame(0),
+      eventFrame(5, weightBody(2956, 1)),
+      statusFrame(1),
+      eventFrame(5, weightBody(10427, 3)),
+      statusFrame(0),
+      eventFrame(5, weightBody(2956, 1)),
     ),
-    [36.00389437],
+    [295.6, 10.427 * GRAMS_PER_OUNCE, 295.6],
   );
 });
 
-test('an unknown unit keeps the last known unit', async (t) => {
+test('negative gram and ounce weights keep their sign', async (t) => {
   const { scale } = await ready(t);
   near(
     await weightsAfter(
       scale,
-      statusFrame(5),
-      statusFrame(9),
-      eventFrame(5, ouncesWeightBody),
+      eventFrame(5, weightBody(1759, 1, 0x02)),
+      eventFrame(5, weightBody(1270, 3, 0x02)),
     ),
-    [36.00389437],
+    [-175.9, -1.27 * GRAMS_PER_OUNCE],
+  );
+});
+
+test('a unit change is logged once per change', async (t) => {
+  const { scale, logs } = await ready(t);
+  logs.length = 0;
+  await weightsAfter(
+    scale,
+    eventFrame(5, ouncesBody),
+    eventFrame(5, ouncesBody),
+    eventFrame(5, gramsBody),
+  );
+  assert.deepEqual(
+    logs.filter((line) => line.startsWith('Acaia scale reports weight in')),
+    ['Acaia scale reports weight in ounces', 'Acaia scale reports weight in grams'],
   );
 });
 
 for (const [label, service] of PROTOCOLS) {
-  test(`${label}: weight is withheld until a recognised unit arrives`, async (t) => {
-    const { scale } = await ready(t, {
-      services: [service],
-      settingsReply: null,
-    });
-    assert.deepEqual(
-      await weightsAfter(scale, eventFrame(5, ouncesWeightBody)),
-      [],
-    );
-    near(
-      await weightsAfter(scale, statusFrame(5), eventFrame(5, ouncesWeightBody)),
-      [36.00389437],
-    );
+  test(`${label}: weight is published before any status arrives`, async (t) => {
+    const { scale } = await ready(t, { services: [service], settingsReply: null });
+    near(await weightsAfter(scale, eventFrame(5, gramsBody)), [175.9]);
   });
 
-  test(`${label}: an unknown initial unit still requests settings and withholds weight`, async (t) => {
+  test(`${label}: settings are requested once when start-up brings no status`, async (t) => {
     useFakeTime(t);
     const { scale, connecting, driver } = await connected({
       services: [service],
-      initializationFrame: [...statusFrame(9), ...realWeightFrame],
       settingsReply: null,
     });
     await advance(2000);
     await connecting;
     assert.equal(scale.commands(0x06).length, 1);
-    assert.deepEqual(await weightsAfter(scale, minimalWeightFrame()), []);
+    await keepAlive(scale, 6100);
+    assert.equal(scale.commands(0x06).length, 1);
     driver.disconnect({});
   });
 
-  test(`${label}: settings are requested on every heartbeat until a recognised unit`, async (t) => {
-    const { scale } = await ready(t, {
-      services: [service],
-      settingsReply: null,
-    });
-    await keepAlive(scale, 4100);
-    assert.equal(scale.commands(0x06).length, 2);
-
-    await scale.emit(statusFrame(9));
-    await keepAlive(scale, 2000);
-    assert.equal(scale.commands(0x06).length, 3);
-
-    await scale.emit(statusFrame(2));
-    await keepAlive(scale, 6000);
-    assert.equal(scale.commands(0x06).length, 3);
-  });
-}
-
-test('a failed settings request is retried on the next heartbeat', async (t) => {
-  useFakeTime(t);
-  const { scale, connecting, driver } = await connected({ settingsReply: null });
-  scale.writeBehavior = async (bytes) => {
-    if (bytes[2] === 0x06) throw new Error('write failed');
-  };
-  await advance(2000);
-  await connecting;
-  assert.equal(scale.commands(0x06).length, 1);
-
-  scale.writeBehavior = null;
-  scale.settingsReply = statusFrame(5);
-  await keepAlive(scale, 2100);
-  assert.equal(scale.commands(0x06).length, 2);
-  near(await weightsAfter(scale, eventFrame(5, ouncesWeightBody)), [36.00389437]);
-  driver.disconnect({});
-});
-
-test('a malformed status leaves the unit unknown', async (t) => {
-  const { scale } = await ready(t, { settingsReply: frame(0x08, [0x5d]) });
-  assert.deepEqual(await weightsAfter(scale, minimalWeightFrame()), []);
-  near(
-    await weightsAfter(scale, statusFrame(2), minimalWeightFrame()),
-    [175.9],
-  );
-});
-
-for (const [label, initializationFrame, cause] of [
-  ['no reply', realWeightFrame, 'no settings reply'],
-  [
-    'an unrecognised code',
-    [...statusFrame(9), ...realWeightFrame],
-    'unrecognised unit code 9',
-  ],
-]) {
-  test(`a connection that ends without a unit after ${label} logs why`, async (t) => {
+  test(`${label}: settings are not requested when start-up brings a status`, async (t) => {
     useFakeTime(t);
-    const { connecting, driver, logs } = await connected({
-      initializationFrame,
+    const { scale, connecting, driver } = await connected({
+      services: [service],
+      initializationFrame: [...statusFrame(0), ...realWeightFrame],
       settingsReply: null,
     });
     await advance(2000);
     await connecting;
+    assert.equal(scale.commands(0x06).length, 0);
+    near(await weightsAfter(scale, minimalWeightFrame()), [175.9]);
     driver.disconnect({});
-    assert.deepEqual(
-      logs.filter((line) => line.startsWith('Acaia weight withheld')),
-      [`Acaia weight withheld: unit unknown (${cause})`],
-    );
   });
 }
 
-test('a connection with a known unit logs nothing about withheld weight', async (t) => {
+test('a connection logs nothing about withheld weight', async (t) => {
   useFakeTime(t);
-  const { connecting, driver, logs } = await connected();
+  const { connecting, driver, logs } = await connected({
+    initializationFrame: [...statusFrame(0), ...realWeightFrame],
+    settingsReply: null,
+  });
   await advance(2000);
   await connecting;
   driver.disconnect({});
   assert.deepEqual(
-    logs.filter((line) => line.startsWith('Acaia weight withheld')),
+    logs.filter((line) => line.includes('withheld')),
     [],
   );
 });
 
-test('negative ounce and kilogram weights keep their sign', async (t) => {
-  const { scale } = await ready(t);
-  near(
-    await weightsAfter(
-      scale,
-      statusFrame(5),
-      eventFrame(5, [...ouncesWeightBody.slice(0, 5), 0x02]),
-      statusFrame(1),
-      eventFrame(5, [...kilogramsWeightBody.slice(0, 5), 0x02]),
-    ),
-    [-36.00389437, -36],
-  );
-});
+for (const name of ['PYXIS-TEST', 'CINCO-TEST', 'pyxis test']) {
+  for (const [label, service] of PROTOCOLS) {
+    test(`${name} on ${label}: decimal places come from the status unit (#10)`, async (t) => {
+      const { scale } = await ready(t, {
+        name,
+        services: [service],
+        settingsReply: null,
+      });
+      near(
+        await weightsAfter(
+          scale,
+          eventFrame(5, sdkExampleBody),
+          statusFrame(2),
+          eventFrame(5, sdkExampleBody),
+          statusFrame(5),
+          eventFrame(5, sdkExampleBody),
+          statusFrame(1),
+          eventFrame(5, sdkExampleBody),
+          statusFrame(0),
+          eventFrame(5, sdkExampleBody),
+          statusFrame(0x85),
+          eventFrame(5, weightBody(1234, 1, 0x02)),
+        ),
+        [
+          12.34,
+          12.34,
+          0.1234 * GRAMS_PER_OUNCE,
+          0.1234 * GRAMS_PER_OUNCE,
+          12.34,
+          -0.1234 * GRAMS_PER_OUNCE,
+        ],
+      );
+    });
+  }
+}
 
-test('a reconnect withholds weight until the unit is reported', async (t) => {
-  useFakeTime(t);
-  const first = await connected();
-  await advance(2000);
-  await first.connecting;
-  await first.scale.emit(statusFrame(5));
-  await flush();
-  first.driver.disconnect({});
-
-  const replacement = new FakeScale({ settingsReply: null });
-  const reconnecting = first.driver.connect(replacement.session);
-  await advance(2000);
-  await reconnecting;
-  assert.equal(replacement.commands(0x06).length, 1);
-  assert.deepEqual(
-    await weightsAfter(replacement, eventFrame(5, ouncesWeightBody)),
-    [],
-  );
-  near(
-    await weightsAfter(
-      replacement,
-      statusFrame(5),
-      eventFrame(5, ouncesWeightBody),
-    ),
-    [36.00389437],
-  );
-  first.driver.disconnect({});
-});
+for (const name of ['LUNAR-TEST', 'ACAIAL-TEST', 'PEARLS-TEST', 'PROCHBT-TEST']) {
+  test(`${name}: decimal places come from the weight item`, async (t) => {
+    const { scale } = await ready(t, { name });
+    near(
+      await weightsAfter(scale, statusFrame(5), eventFrame(5, sdkExampleBody)),
+      [123.4],
+    );
+  });
+}

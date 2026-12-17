@@ -158,7 +158,7 @@ export async function connected(options = {}) {
   const scale = new FakeScale(options);
   const driver = binding.create({
     id: 'AA:BB:CC:DD:EE:FF',
-    name: 'LUNAR-TEST',
+    name: options.name ?? 'LUNAR-TEST',
     advertisement: {},
   });
   const connecting = driver.connect(scale.session);
