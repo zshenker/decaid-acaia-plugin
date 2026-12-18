@@ -65,6 +65,7 @@ function createPlugin(host) {
 
   const GRAMS_PER_OUNCE = 28.349523125;
   const OUNCES_MIN_DECIMAL_PLACES = 3;
+  const MAX_DECIMAL_PLACES = 5;
   const STATUS_OUNCE_UNITS = [1, 5];
   const STATUS_GRAMS_DECIMAL_PLACES = 2;
   const STATUS_OUNCES_DECIMAL_PLACES = 4;
@@ -146,8 +147,7 @@ function createPlugin(host) {
 
   function hasValidWeightBody(payload, offset) {
     if (offset + WEIGHT_BODY_LENGTH > payload.length) return false;
-    const exponent = payload[offset + 4];
-    return exponent >= 1 && exponent <= 4;
+    return payload[offset + 4] <= MAX_DECIMAL_PLACES;
   }
 
   function hasCompleteRecordChain(payload, offset) {
