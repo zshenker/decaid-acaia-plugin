@@ -23,10 +23,11 @@ test('the manifest declares one BLE scale driver', () => {
   ]);
 });
 
-test('the matcher requires an Acaia name prefix and an Acaia service', () => {
+test('the matcher claims the Acaia name prefixes the plugin can drive', () => {
   assert.deepEqual(manifest.drivers[0].ble.match, {
     name: [
-      { prefix: 'ACAIA' },
+      { prefix: 'ACAIAL' },
+      { prefix: 'ACAIAP' },
       { prefix: 'LUNAR' },
       { prefix: 'PEARL' },
       { prefix: 'PROCH' },
@@ -34,8 +35,14 @@ test('the matcher requires an Acaia name prefix and an Acaia service', () => {
       { prefix: 'CINCO' },
       { prefix: 'INFOS' },
     ],
-    serviceUuids: ['1820', '49535343-fe7d-4ae5-8fa9-9fafd205e455'],
   });
+});
+
+test('no name prefix claims a relay-service or untested model', () => {
+  const prefixes = manifest.drivers[0].ble.match.name.map((rule) => rule.prefix);
+  for (const name of ['ACAIAS-P1234', 'ACAIAS1234', 'UMBRA1234', 'COSMO1234', 'ACAIAM-O1234']) {
+    assert.ok(!prefixes.some((prefix) => name.startsWith(prefix)), name);
+  }
 });
 
 test('the manifest version matches package.json', () => {

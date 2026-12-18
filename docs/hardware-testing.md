@@ -54,10 +54,10 @@ Then, with the plugin loaded:
 Pass: Decaid's device list shows the scale as a plugin device (its ID differs from the
 built-in one), and the log shows the plugin's connection lines.
 
-If the built-in driver still takes it, either the scale's name does not start with `ACAIA`,
-`LUNAR`, `PEARL`, `PROCH`, `PYXIS`, `CINCO` or `INFOS`, or it does not advertise `1820` or
-`49535343-fe7d-4ae5-8fa9-9fafd205e455`. Open nRF Connect, scan, and note the advertised name and
-service UUIDs. That is a finding for #5, not a failure to work around.
+If the built-in driver still takes it, the scale's name does not start with `ACAIAL`, `ACAIAP`,
+`LUNAR`, `PEARL`, `PROCH`, `PYXIS`, `CINCO` or `INFOS`. Open nRF Connect, scan, and note the
+advertised name and service UUIDs. That is a finding for #5, not a failure to work around. Record
+the advertised services either way; the README keeps a table of them per model.
 
 ## 2. Weight, tare and battery (grams)
 
