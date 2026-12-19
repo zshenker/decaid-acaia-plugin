@@ -75,7 +75,8 @@ decentespresso/decaid#1357.
   Following the [Acaia SDK](https://github.com/acaia/AcaiaSDK) and its open protocol (sections 6.2,
   6.5 and 6.7), units 1 and 5 mean ounces and every other value means grams. There are no kilograms.
 - **Weight unit** (#9): the weight item's decimal places give the unit, as in the SDK. Three or more
-  mean ounces, fewer mean grams. Every published weight is in grams, and no weight is withheld. Some
+  mean ounces, fewer mean grams. A weight item with more than 5 decimal places is not valid
+  (open protocol section 6.2), so 0–5 are accepted (#15). Every published weight is in grams, and no weight is withheld. Some
   original Pearls (`PROCHBT`) and Lunars report unit 0 in grams; this rule handles them.
 - **Pyxis and Cinco** (#10): these models send an incorrect decimal places byte. For scales whose
   advertised name starts with `PYXIS` or `CINCO`, the plugin uses 2 decimal places when the last
