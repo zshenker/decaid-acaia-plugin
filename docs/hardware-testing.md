@@ -10,8 +10,7 @@ Run every section on each scale. Record results in the table at the end.
 
 ## What you need
 
-- The Decaid tablet, on Decaid 0.8.6 or later (the plugin BLE API arrived in 0.8.6). The
-  0.9.4 betas are the best match for what will ship.
+- The Decaid tablet, on Decaid 0.9.6 or later (the plugin's list of name rules needs 0.9.6).
 - The Mac on the same Wi-Fi as the tablet, and the tablet's IP address (Decaid serves on port
   8080). This lets Claude record weights and logs while you test.
 - Both scales charged, with their firmware versions noted from the Acaia app.
@@ -55,9 +54,10 @@ Then, with the plugin loaded:
 Pass: Decaid's device list shows the scale as a plugin device (its ID differs from the
 built-in one), and the log shows the plugin's connection lines.
 
-If the built-in driver still takes it, the scale does not advertise `1820` or
-`49535343-fe7d-4ae5-8fa9-9fafd205e455`. Open nRF Connect, scan, and note the advertised service
-UUIDs and the name. That is a finding for #1355, not a failure to work around.
+If the built-in driver still takes it, the scale's name does not start with `ACAIAL`, `ACAIAP`,
+`LUNAR`, `PEARL`, `PROCH`, `PYXIS`, `CINCO` or `INFOS`. Open nRF Connect, scan, and note the
+advertised name and service UUIDs. That is a finding for #5, not a failure to work around. Record
+the advertised services either way; the README keeps a table of them per model.
 
 ## 2. Weight, tare and battery (grams)
 
