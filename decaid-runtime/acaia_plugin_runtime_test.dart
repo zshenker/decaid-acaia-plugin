@@ -44,6 +44,14 @@ List<int> _frame(int command, List<int> payload) {
 List<int> _weightFrame(List<int> body) => _frame(0x0C, [5, ...body]);
 List<int> _statusFrame(int unit) => _frame(0x08, [0x5D, unit, 0x02]);
 
+Future<void> _expectBatteryLevel(Scale scale, int expected) async {
+  final info = scale as DeviceInformationCapable;
+  if (info.currentDeviceInformation?.batteryLevel == expected) return;
+  await info.deviceInformation
+      .firstWhere((information) => information?.batteryLevel == expected)
+      .timeout(const Duration(seconds: 2));
+}
+
 PluginManifest _manifest() => PluginManifest.fromJson(
   jsonDecode(File('$_pluginDir/manifest.json').readAsStringSync()),
 );
@@ -252,6 +260,29 @@ void main() {
       },
     );
   }
+
+  test('the battery level from a status message reaches scale info', () async {
+    final manager = PluginManager(kvStore: FakeKeyValueStoreService());
+    await _loadPlugin(manager);
+    final (scale, controller, transport) = await _connect(
+      manager,
+      service: _ipsService,
+      notify: _ipsCharacteristic,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await manager.dispose();
+    });
+
+    expect(await scale.connectionState.first, ConnectionState.connected);
+    await _expectBatteryLevel(scale, 93);
+
+    final next = controller.weightSnapshot.first;
+    transport.emit([..._frame(0x08, [60, 2, 2]), ..._weightFrame(_gramsBody)]);
+    expect((await next).weight, closeTo(175.9, 0.001));
+    await _expectBatteryLevel(scale, 60);
+    await scale.disconnect();
+  });
 
   test('a Pyxis takes decimal places from the status unit', () async {
     final manager = PluginManager(kvStore: FakeKeyValueStoreService());

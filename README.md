@@ -74,6 +74,12 @@ decentespresso/decaid#1357.
 - **Status (`0x08`):** battery in byte 4 and weight unit in byte 5, each masked with `0x7F`.
   Following the [Acaia SDK](https://github.com/acaia/AcaiaSDK) and its open protocol (sections 6.2,
   6.5 and 6.7), units 1 and 5 mean ounces and every other value means grams. There are no kilograms.
+- **Battery** (#17): each weight snapshot carries the latest battery level. The plugin also
+  publishes it as scale session info (`publishInfo`), so `GET /api/v1/scale/info` returns
+  `batteryLevel` after the first status message. A level is published again only when it changes,
+  and values above 100 are ignored. Weights never wait for it. If Decaid rejects the info, for
+  example `stale_session` after a disconnect, the plugin logs that once per connection. There is no
+  firmware version: the protocol messages the plugin uses don't report one.
 - **Weight unit** (#9): the weight item's decimal places give the unit, as in the SDK. Three or more
   mean ounces, fewer mean grams. A weight item with more than 5 decimal places is not valid
   (open protocol section 6.2), so 0–5 are accepted (#15). Every published weight is in grams, and no weight is withheld. Some

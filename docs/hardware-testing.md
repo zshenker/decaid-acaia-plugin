@@ -66,7 +66,8 @@ UUIDs and the name. That is a finding for #1355, not a failure to work around.
    also tares at the start of every shot ("Scale tare confirmed" in the log), so section 5
    covers this if no tare control is to hand.
 3. Remove the cup. Pass: Decaid shows the negative weight, matching the display.
-4. Pass: Decaid shows a battery level that roughly matches the scale.
+4. Pass: Decaid shows a battery level that roughly matches the scale, and
+   `GET /api/v1/scale/info` returns the same `batteryLevel`.
 
 ## 3. Units (#1336, #9)
 

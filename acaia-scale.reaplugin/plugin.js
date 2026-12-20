@@ -327,6 +327,8 @@ function createPlugin(host) {
       hasWeight: false,
       statusReceived: false,
       battery: null,
+      publishedBattery: null,
+      infoRejectionLogged: false,
       statusInOunces: false,
       unit: null,
       latestWeight: null,
@@ -434,9 +436,30 @@ function createPlugin(host) {
     if (bytes === null) return;
     state.latestWeight = null;
     state.parser.feed(bytes);
+    if (!state.stopped) publishBatteryInfo(state);
     const weight = state.latestWeight;
     if (weight === null || state.stopped) return;
     await state.session.publish({weight, battery: state.battery}, sample);
+  }
+
+  function publishBatteryInfo(state) {
+    const battery = state.battery;
+    if (battery === null || battery === state.publishedBattery) return;
+    if (typeof state.session.publishInfo !== "function") return;
+    state.publishedBattery = battery;
+    try {
+      Promise.resolve(state.session.publishInfo({batteryLevel: battery}))
+        .catch((error) => noteInfoRejection(state, error));
+    } catch (error) {
+      noteInfoRejection(state, error);
+    }
+  }
+
+  function noteInfoRejection(state, error) {
+    if (state.infoRejectionLogged) return;
+    state.infoRejectionLogged = true;
+    const reason = (error && (error.code || error.message)) || String(error);
+    host.log("Acaia scale battery info was not accepted (" + reason + ")");
   }
 
   function scheduleHeartbeat(state) {
