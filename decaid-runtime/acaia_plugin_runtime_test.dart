@@ -152,32 +152,60 @@ Future<(Scale, ScaleController, _AcaiaTransport)> _connect(
 }
 
 void main() {
-  test('the manifest parses and the matcher selects both services', () async {
+  test('the matcher claims Acaia names the plugin can drive, with or without a service', () async {
     final manager = PluginManager(kvStore: FakeKeyValueStoreService());
     addTearDown(manager.dispose);
     await _loadPlugin(manager);
-    for (final service in ['1820', _pyxisService]) {
-      final decision = manager.bleService.registry.decide(
-        BleAdvertisementEvidence(
-          name: 'ANY',
-          serviceUuids: [service],
-          servicesComplete: true,
-        ),
-      );
-      expect(decision.kind, PluginBleOwnership.plugin, reason: service);
+    PluginBleOwnership decide(String name, List<String> services) => manager
+        .bleService
+        .registry
+        .decide(
+          BleAdvertisementEvidence(
+            name: name,
+            serviceUuids: services,
+            servicesComplete: true,
+          ),
+        )
+        .kind;
+
+    for (final services in [
+      const <String>[],
+      const ['1820'],
+      const [_pyxisService],
+    ]) {
+      for (final name in [
+        'ACAIAL1E4B3',
+        'ACAIAP-TEST',
+        'LUNAR-TEST',
+        'PEARLS532E71',
+        'PROCHBT-TEST',
+        'PYXIS-TEST',
+        'CINCO-TEST',
+        'INFOS-TEST',
+        'acaial1e4b3',
+      ]) {
+        expect(
+          decide(name, services),
+          PluginBleOwnership.plugin,
+          reason: '$name $services',
+        );
+      }
+      for (final name in [
+        'ANY',
+        'MY LUNAR',
+        'ACAIAS-P1234',
+        'ACAIAS1234',
+        'UMBRA1234',
+        'COSMO1234',
+        'ACAIAM-O1234',
+      ]) {
+        expect(
+          decide(name, services),
+          isNot(PluginBleOwnership.plugin),
+          reason: '$name $services is not matched',
+        );
+      }
     }
-    final nameOnly = manager.bleService.registry.decide(
-      BleAdvertisementEvidence(
-        name: 'LUNAR-TEST',
-        serviceUuids: const [],
-        servicesComplete: true,
-      ),
-    );
-    expect(
-      nameOnly.kind,
-      isNot(PluginBleOwnership.plugin),
-      reason: 'a scale that does not advertise its service is not matched',
-    );
   });
 
   test('an IPS scale connects, publishes grams and converts ounces', () async {
