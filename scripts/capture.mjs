@@ -4,6 +4,8 @@
 // Writes captures/<label>.jsonl. Read-only: it sends nothing to Decaid.
 import { createWriteStream, mkdirSync } from 'node:fs';
 
+import { openSocket } from './ws-client.mjs';
+
 const [host, label, port = '8080'] = process.argv.slice(2);
 if (!host || !label || !/^[\w.-]+$/.test(label)) {
   console.error('usage: node scripts/capture.mjs <tablet-ip> <label> [port]');
@@ -22,21 +24,20 @@ function record(channel, event, data) {
 }
 
 function open(channel) {
-  const socket = new WebSocket(`ws://${host}:${port}/${channel}`);
-  socket.addEventListener('open', () => record(channel, 'open'));
-  socket.addEventListener('message', (message) => {
-    let data = message.data;
-    try {
-      data = JSON.parse(data);
-    } catch {}
-    record(channel, 'message', data);
+  return openSocket(`ws://${host}:${port}/${channel}`, {
+    onOpen: () => record(channel, 'open'),
+    onMessage: (text) => {
+      let data = text;
+      try {
+        data = JSON.parse(text);
+      } catch {}
+      record(channel, 'message', data);
+    },
+    onClose: (reason) => {
+      record(channel, 'close', reason);
+      if (!stopping) setTimeout(() => sockets.push(open(channel)), 1000);
+    },
   });
-  socket.addEventListener('close', () => {
-    record(channel, 'close');
-    if (!stopping) setTimeout(() => sockets.push(open(channel)), 1000);
-  });
-  socket.addEventListener('error', () => record(channel, 'error'));
-  return socket;
 }
 
 for (const channel of channels) sockets.push(open(channel));

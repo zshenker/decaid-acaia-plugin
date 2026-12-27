@@ -74,8 +74,12 @@ export class FakeScale {
     respondToConfig = true,
     subscribeError = null,
     settingsReply = realSettingsFrame,
+    supportsInfo = true,
   } = {}) {
     this.settingsReply = settingsReply;
+    this.supportsInfo = supportsInfo;
+    this.infos = [];
+    this.infoBehavior = null;
     this.subscribeError = subscribeError;
     this.services = services;
     this.initializationFrame = initializationFrame;
@@ -108,7 +112,7 @@ export class FakeScale {
       if (reply && bytes[2] === 0x06) queueMicrotask(() => scale.emit(reply));
       await scale.writeBehavior?.(bytes);
     };
-    return {
+    const session = {
       gatt: {
         async discoverServices() {
           return scale.services;
@@ -132,6 +136,13 @@ export class FakeScale {
         scale.reportedDisconnects++;
       },
     };
+    if (scale.supportsInfo) {
+      session.publishInfo = async (info) => {
+        scale.infos.push(info);
+        await scale.infoBehavior?.(info);
+      };
+    }
+    return session;
   }
 
   emit(bytes) {

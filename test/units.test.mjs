@@ -83,6 +83,21 @@ for (const decimalPlaces of [3, 4]) {
   });
 }
 
+test('a weight with no decimal places is in grams (#15)', async (t) => {
+  const { scale } = await ready(t);
+  near(await weightsAfter(scale, eventFrame(5, weightBody(176, 0))), [176]);
+});
+
+test('a weight with five decimal places is in ounces (#15)', async (t) => {
+  const { scale } = await ready(t);
+  near(await weightsAfter(scale, eventFrame(5, weightBody(127000, 5))), [1.27 * GRAMS_PER_OUNCE]);
+});
+
+test('a weight with six decimal places is refused (#15)', async (t) => {
+  const { scale } = await ready(t);
+  near(await weightsAfter(scale, eventFrame(5, weightBody(1270000, 6))), []);
+});
+
 for (const code of [0, 1, 2, 5, 9, 0x85]) {
   test(`status unit code ${code} does not change a weight's unit`, async (t) => {
     const { scale } = await ready(t);

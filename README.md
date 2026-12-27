@@ -4,17 +4,19 @@ A [Decaid](https://github.com/decentespresso/decaid) driver plugin for Acaia sca
 Pyxis and related models. It uses Decaid's host-owned BLE: Decaid scans and connects, and this
 plugin speaks the Acaia protocol and publishes weight, battery and tare.
 
-**Status: 0.2.1.** This release is a port of Decaid's built-in Acaia driver, plus weight-unit
+**Status: 0.2.2.** This release is a port of Decaid's built-in Acaia driver, plus weight-unit
 conversion and the driver hardening from decentespresso/decaid#1337: checksum validation, error
 readings, stall recovery on both protocols, a fixed-rate heartbeat and 32-bit weights. 0.2.1 takes
 each weight's unit from its decimal places, as Acaia's SDK does, so scales that report status unit
-0 or 1 (#9) work, and it applies the SDK's Pyxis and Cinco rule (#10).
+0 or 1 (#9) work, and it applies the SDK's Pyxis and Cinco rule (#10). 0.2.2 accepts weights with 0
+to 5 decimal places, as the protocol allows (#15), and publishes the battery level as scale session
+info, so `GET /api/v1/scale/info` reports it (#17).
 
 0.2.0 passed sections 1 to 6 of `docs/hardware-testing.md` on a Lunar in grams and ounces,
-including stop-at-weight shots within 0.33 g of the built-in driver. 0.2.1 changed the unit
-handling and has not been run on hardware; the Lunar's recorded ounce readings carry 3 decimal
-places, which the new rule reads as ounces. The Pearl, Pyxis and other models have not been tested
-with the plugin; on those, keep using Decaid's built-in Acaia support.
+including stop-at-weight shots within 0.33 g of the built-in driver. 0.2.1 and 0.2.2 have not been
+run on hardware with the plugin; the Lunar's recorded ounce readings carry 3 decimal places, which
+the unit rule reads as ounces. The Pearl, Pyxis and other models have not been tested with the
+plugin; on those, keep using Decaid's built-in Acaia support.
 
 Background: decentespresso/decaid#1337 records the maintainer decision to move Acaia driver work
 into this plugin, and the requirements for any later bundling. The proposal was discussed on
@@ -91,8 +93,15 @@ What each model advertises, as seen on hardware (#5, #10):
 - **Status (`0x08`):** battery in byte 4 and weight unit in byte 5, each masked with `0x7F`.
   Following the [Acaia SDK](https://github.com/acaia/AcaiaSDK) and its open protocol (sections 6.2,
   6.5 and 6.7), units 1 and 5 mean ounces and every other value means grams. There are no kilograms.
+- **Battery** (#17): each weight snapshot carries the latest battery level. The plugin also
+  publishes it as scale session info (`publishInfo`), so `GET /api/v1/scale/info` returns
+  `batteryLevel` after the first status message. A level is published again only when it changes,
+  and values above 100 are ignored. Weights never wait for it. If Decaid rejects the info, for
+  example `stale_session` after a disconnect, the plugin logs that once per connection. There is no
+  firmware version: the protocol messages the plugin uses don't report one.
 - **Weight unit** (#9): the weight item's decimal places give the unit, as in the SDK. Three or more
-  mean ounces, fewer mean grams. Every published weight is in grams, and no weight is withheld. Some
+  mean ounces, fewer mean grams. A weight item with more than 5 decimal places is not valid
+  (open protocol section 6.2), so 0–5 are accepted (#15). Every published weight is in grams, and no weight is withheld. Some
   original Pearls (`PROCHBT`) and Lunars report unit 0 in grams; this rule handles them.
 - **Pyxis and Cinco** (#10): these models send an incorrect decimal places byte. For scales whose
   advertised name starts with `PYXIS` or `CINCO`, the plugin uses 2 decimal places when the last
