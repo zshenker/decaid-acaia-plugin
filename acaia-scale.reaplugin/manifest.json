@@ -5,51 +5,23 @@
   "description": "Acaia scale driver (Lunar, Pearl, Pyxis and related models) using Decaid's host-owned BLE.",
   "version": "0.2.2",
   "apiVersion": 1,
-  "permissions": [
-    "log",
-    "transport.ble"
-  ],
-  "drivers": [
-    {
-      "id": "acaia",
-      "type": "scale",
-      "capabilities": [
-        "battery",
-        "tare",
-        "disconnectToSleep"
-      ],
-      "ble": {
-        "match": {
-          "name": [
-            {
-              "prefix": "ACAIAL"
-            },
-            {
-              "prefix": "ACAIAP"
-            },
-            {
-              "prefix": "LUNAR"
-            },
-            {
-              "prefix": "PEARL"
-            },
-            {
-              "prefix": "PROCH"
-            },
-            {
-              "prefix": "PYXIS"
-            },
-            {
-              "prefix": "CINCO"
-            },
-            {
-              "prefix": "INFOS"
-            }
-          ]
-        }
-      }
-    }
-  ],
+  "minDecaidVersion": "0.9.6",
+  "permissions": ["log", "transport.ble"],
+  "drivers": [{
+    "id": "acaia",
+    "type": "scale",
+    "capabilities": ["battery", "tare", "disconnectToSleep"],
+    "ble": {"match": {"name": [
+      {"prefix": "ACAIAL"},
+      {"prefix": "ACAIAP"},
+      {"prefix": "LUNAR"},
+      {"prefix": "PEARL"},
+      {"prefix": "PROCH"},
+      {"prefix": "PYXIS"},
+      {"prefix": "CINCO"},
+      {"prefix": "INFOS"}
+    ]}}
+  }],
   "settings": {},
   "api": []
 }

@@ -34,7 +34,7 @@ decentespresso/decaid#1336, the built-in unit conversion.
 
 ## Installing
 
-This plugin needs Decaid 0.9.6 or later.
+This plugin needs Decaid 0.9.6 or later, including the 0.9.6 betas.
 
 In Decaid, open **Plugins**, then the cog menu, **Install plugin** and **GitHub Release**, and
 enter `zshenker/decaid-acaia-plugin`. Approve the `transport.ble` permission. Decaid's update check
@@ -61,7 +61,9 @@ the relay service and the Onyx is untested. A bare `ACAIA` prefix would claim th
 cannot exclude names. Any scale the plugin does not claim falls back to Decaid's built-in driver.
 
 This matcher uses a list of name rules (decentespresso/decaid#1355), which needs Decaid 0.9.6 or
-later. Earlier versions reject the manifest, so the plugin does not load there.
+later. The manifest declares this as `minDecaidVersion` (decentespresso/decaid#1438). Decaid 0.9.5 and
+earlier do not know that field, so they reject the name list with
+`FormatException: Invalid BLE name predicate` instead of asking for a newer Decaid.
 
 What each model advertises, as seen on hardware (#5, #10):
 

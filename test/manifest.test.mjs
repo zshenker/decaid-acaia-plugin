@@ -23,6 +23,10 @@ test('the manifest declares one BLE scale driver', () => {
   ]);
 });
 
+test('the manifest requires the Decaid version that added name lists', () => {
+  assert.equal(manifest.minDecaidVersion, '0.9.6');
+});
+
 test('the matcher claims the Acaia name prefixes the plugin can drive', () => {
   assert.deepEqual(manifest.drivers[0].ble.match, {
     name: [
