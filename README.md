@@ -13,9 +13,11 @@ to 5 decimal places, as the protocol allows (#15), and publishes the battery lev
 info, so `GET /api/v1/scale/info` reports it (#17).
 
 0.2.0 passed sections 1 to 6 of `docs/hardware-testing.md` on a Lunar in grams and ounces,
-including stop-at-weight shots within 0.33 g of the built-in driver. 0.2.1 and 0.2.2 have not been
-run on hardware with the plugin; the Lunar's recorded ounce readings carry 3 decimal places, which
-the unit rule reads as ounces. The Pearl, Pyxis and other models have not been tested with the
+including stop-at-weight shots within 0.33 g of the built-in driver. 0.2.2, with
+the name matching below, has had a short check on a Lunar in grams on Decaid 0.9.6-beta.2: it
+connected, reported the battery level, and weight and tare looked right with a cup on the scale.
+Shots and ounces have not been tested on 0.2.1 or 0.2.2; the Lunar's recorded ounce readings carry
+3 decimal places, which the unit rule reads as ounces. The Pearl, Pyxis and other models have not been tested with the
 plugin; on those, keep using Decaid's built-in Acaia support.
 
 Background: decentespresso/decaid#1337 records the maintainer decision to move Acaia driver work
@@ -34,6 +36,8 @@ decentespresso/decaid#1336, the built-in unit conversion.
 
 ## Installing
 
+This plugin needs Decaid 0.9.6 or later, including the 0.9.6 betas.
+
 In Decaid, open **Plugins**, then the cog menu, **Install plugin** and **GitHub Release**, and
 enter `zshenker/decaid-acaia-plugin`. Approve the `transport.ble` permission. Decaid's update check
 then picks up new releases.
@@ -43,15 +47,32 @@ snapshot**.
 
 ## Scale matching
 
-Decaid lets a plugin declare one BLE matcher, with one name rule. Acaia models advertise several
-names (`ACAIA…`, `LUNAR…`, `PEARL…`, `PROCHBT…`, `PYXIS…`, `CINCO…`), so this release matches on
-the advertised service instead: the legacy `1820` service or the newer
-`49535343-fe7d-4ae5-8fa9-9fafd205e455` service. A scale that does not advertise either service is
-left to Decaid's built-in driver.
+The plugin claims a scale by its advertised name alone, in any case: a name starting with
+`ACAIAL` or `LUNAR` (Lunar), `ACAIAP` or `PEARL` (Pearl and Pearl S), `PROCH` or `INFOS` (Pearl or
+Lunar), `PYXIS` or `CINCO`. These are the Acaia SDK's name prefixes (`ScaleModel`) for the models
+the plugin can drive.
 
-Which services each model advertises is not yet confirmed on hardware. A request to allow several
-name rules per matcher is open in decentespresso/decaid#1355, with an implementation in
-decentespresso/decaid#1357.
+It does not require an advertised service. The Pearl S advertises none: on macOS and Android its
+advertisement has an empty service list, and the Pyxis service only appears after connecting.
+Matching on `1820` alone would also claim non-Acaia devices, since `1820` is a generic Bluetooth SIG
+service.
+
+Names starting `ACAIAS` (the relay-service Pyxis Black 2025, `ACAIAS-P`, and other scales of the
+Umbra family), `UMBRA`, `COSMO` and `ACAIAM-O` (Onyx) are left out, because the plugin cannot drive
+the relay service and the Onyx is untested. A bare `ACAIA` prefix would claim them, and a matcher
+cannot exclude names. Any scale the plugin does not claim falls back to Decaid's built-in driver.
+
+This matcher uses a list of name rules (decentespresso/decaid#1355), which needs Decaid 0.9.6 or
+later. The manifest declares this as `minDecaidVersion` (decentespresso/decaid#1438). Decaid 0.9.5 and
+earlier do not know that field, so they reject the name list with
+`FormatException: Invalid BLE name predicate` instead of asking for a newer Decaid.
+
+What each model advertises, as seen on hardware (#5, #10):
+
+| Model | Name | Advertised services | Firmware |
+| --- | --- | --- | --- |
+| Lunar | `ACAIAL…` | `1820` | 2.6.005 |
+| Pearl S | `PEARLS…` | none; the Pyxis service appears after connecting | 1.0.046 |
 
 ## Protocol
 
