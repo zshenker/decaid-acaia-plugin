@@ -13,9 +13,11 @@ to 5 decimal places, as the protocol allows (#15), and publishes the battery lev
 info, so `GET /api/v1/scale/info` reports it (#17).
 
 0.2.0 passed sections 1 to 6 of `docs/hardware-testing.md` on a Lunar in grams and ounces,
-including stop-at-weight shots within 0.33 g of the built-in driver. 0.2.1 and 0.2.2 have not been
-run on hardware with the plugin; the Lunar's recorded ounce readings carry 3 decimal places, which
-the unit rule reads as ounces. The Pearl, Pyxis and other models have not been tested with the
+including stop-at-weight shots within 0.33 g of the built-in driver. 0.2.2, with
+the name matching below, has had a short check on a Lunar in grams on Decaid 0.9.6-beta.2: it
+connected, reported the battery level, and weight and tare looked right with a cup on the scale.
+Shots and ounces have not been tested on 0.2.1 or 0.2.2; the Lunar's recorded ounce readings carry
+3 decimal places, which the unit rule reads as ounces. The Pearl, Pyxis and other models have not been tested with the
 plugin; on those, keep using Decaid's built-in Acaia support.
 
 Background: decentespresso/decaid#1337 records the maintainer decision to move Acaia driver work
